@@ -180,6 +180,16 @@ picks one.
 - The build job picks the profile from the version. `0.0.0-dev+<sha7>`,
   alpha and beta builds use fast. Release candidates and final releases
   use release. Tests always use fast.
+- Both profiles target the same minimum systems, so a pre-release runs
+  wherever the release will:
+  - macOS 12 or later: `MACOSX_DEPLOYMENT_TARGET=12.0`, or
+    `-mmacosx-version-min=12.0`.
+  - x86_64 CPUs from x86-64-v3 (AVX2): `-march=x86-64-v3`, Rust
+    `-C target-cpu=x86-64-v3`, Go `GOAMD64=v3`, MSVC `/arch:AVX2`.
+  - arm64 CPUs from ARMv8.2-A: `-march=armv8.2-a`, Rust
+    `-C target-feature=+v8.2a`, Go `GOARM64=v8.2`, MSVC `/arch:armv8.2`.
+    On macOS, use `-mcpu=apple-m1` instead, which every Apple silicon Mac
+    supports. Rust already defaults to it there.
 - fast: build time matters most. Binary size and speed don't.
   - No optimisation: `-O0`, Rust's `dev` profile, .NET `Debug`. No LTO,
     stripping or packing.
@@ -192,16 +202,19 @@ picks one.
   matter.
   - Optimise fully: `-O3`, Rust `opt-level = 3`. Add LTO across all code,
     one codegen unit, and dead-code removal
-    (`-ffunction-sections -fdata-sections -Wl,--gc-sections`). Rust also
-    gets `panic = "abort"`.
+    (`-ffunction-sections -fdata-sections -Wl,--gc-sections`; on macOS,
+    `-Wl,-dead_strip`). Rust also gets `panic = "abort"`.
   - Strip everything. Don't build or ship debug info, symbol tables or
     symbol files (`.pdb`, `.dSYM`, `.debug`). Go: `-trimpath -ldflags='-s -w'`.
     Rust: `strip = true`, `debug = false`. C and C++: `-s`, or
-    `strip --strip-all`.
+    `strip --strip-all`. On macOS the linker ignores `-s`, so run `strip`
+    on the binary. Strip before code signing, because changing a signed
+    file breaks its signature.
   - Pack with UPX `--best --lzma`. Pin UPX and cache it like any other
     tool. Skip packing on targets UPX doesn't support, and on macOS, where
-    UPX output breaks code signing and needs `--force-macos`. The check job
-    runs the packed binary, so a bad pack fails CI.
+    UPX output breaks code signing and needs `--force-macos`. Also skip it
+    when the package format already compresses its contents (AppImage,
+    Flatpak). The check job runs the packed binary, so a bad pack fails CI.
 
 ### ci.yml
 
