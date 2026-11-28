@@ -79,7 +79,8 @@ The rules under Commit messages apply, with these additions:
   `nvhvc.exe`, not the Flatpak.
 - Both profiles build for x86-64-v3, set in `.cargo/config.toml`. A `RUSTFLAGS` variable replaces
   that and the static C runtime, so CI doesn't set one, and a build with `NVHVC_VERSION` set stops
-  with an error if it doesn't target x86-64-v3.
+  with an error if it doesn't target x86-64-v3. The Flatpak's bundled tools target x86-64-v3 too;
+  a module added to its manifest has to take the manifest's C and C++ flags.
 - The Flatpak carries its own ffmpeg, MKVToolNix and GPAC. The Windows builds use the ones on the
   system.
 - The Flatpak build cache is saved on any branch whose manifest has no cache yet, not only on
