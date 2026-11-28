@@ -7,7 +7,9 @@ timestamps are carried over from the encode.
 
 ## Installing
 
-Builds are on the [releases page](https://github.com/Mahir007/nvhvc_hdr10-tool/releases).
+Builds are on the [releases page](https://github.com/Mahir007/nvhvc_hdr10-tool/releases). They
+need a CPU with AVX2: Intel from Haswell (2013) or AMD from Excavator (2015), apart from some
+Pentium, Celeron and Atom models.
 
 ### Windows
 
