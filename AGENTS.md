@@ -1,5 +1,7 @@
 # Agent rules for nvhvc_hdr10-tool
 
+`CLAUDE.md` is a link to this file, so edit this one.
+
 nvhvc patches HDR10 signalling into NVENC HEVC encodes without re-encoding: it rewrites the SPS
 VUI colour fields and inserts mastering-display and content-light-level SEI. Crates:
 
