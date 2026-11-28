@@ -46,9 +46,11 @@ UPX doesn't pack the Flatpak: its bundle is compressed already, and packed binar
 OSTree's deltas between updates much larger. On Linux with glibc, which covers the tests and the
 Flatpak, Rust links with rust-lld by default. The Windows builds keep their default linker.
 
-On Windows, both profiles link the C runtime into `nvhvc.exe` (`+crt-static` in
-`.cargo/config.toml`), so they run without the Visual C++ Redistributable. A `RUSTFLAGS`
-variable replaces that setting, so CI checks the exe's imports with `check-crt.ps1`.
+Both profiles build for x86-64-v3 CPUs, the ones with AVX2, so a pre-release runs wherever the
+release will. On Windows, they also link the C runtime into `nvhvc.exe`, so it runs without the
+Visual C++ Redistributable. Both settings are in `.cargo/config.toml`, and a `RUSTFLAGS` variable
+replaces them. So a build with `NVHVC_VERSION` set stops with an error if it doesn't target
+x86-64-v3, and CI checks the exe's imports with `check-crt.ps1`.
 
 Locally, `cargo build` builds the fast one and `cargo build --release` the other.
 
