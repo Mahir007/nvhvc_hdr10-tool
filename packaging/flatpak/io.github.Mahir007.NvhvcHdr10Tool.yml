@@ -23,6 +23,13 @@ finish-args:
   # The work folder holds a copy of the encode. The sandbox's /tmp is in memory, /var/tmp is on
   # disk.
   - --env=TMPDIR=/var/tmp
+# The bundled tools target x86-64-v3 CPUs, the ones with AVX2, as nvhvc does. flatpak-builder adds
+# these to the SDK's flags. b2 and GPAC's configure don't read them, so those modules pass it on.
+build-options:
+  arch:
+    x86_64:
+      cflags: -march=x86-64-v3
+      cxxflags: -march=x86-64-v3
 cleanup:
   - /include
   - /lib/cmake
@@ -36,6 +43,12 @@ modules:
     build-options:
       # GMP 6.3.0's configure tests are older C than the SDK's GCC accepts by default.
       cflags: -std=gnu17
+      arch:
+        x86_64:
+          # Otherwise GMP picks its assembly for the CPU it's built on, which a user's CPU may
+          # not have. Haswell's is the x86-64-v3 one.
+          config-opts:
+            - --build=haswell-pc-linux-gnu
     config-opts:
       - --disable-static
     sources:
@@ -47,7 +60,7 @@ modules:
     buildsystem: simple
     build-commands:
       - ./bootstrap.sh --prefix=/app --with-libraries=filesystem,system
-      - ./b2 -j $FLATPAK_BUILDER_N_JOBS link=shared variant=release install
+      - ./b2 -j $FLATPAK_BUILDER_N_JOBS link=shared variant=release "cxxflags=$CXXFLAGS" install
     sources:
       - type: archive
         url: https://archives.boost.io/release/1.86.0/source/boost_1_86_0.tar.bz2
@@ -111,6 +124,12 @@ modules:
         sha256: 8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e
 
   - name: gpac
+    build-options:
+      arch:
+        x86_64:
+          # GPAC's configure starts CFLAGS empty.
+          config-opts:
+            - --extra-cflags=-march=x86-64-v3
     config-opts:
       - --disable-x11
     cleanup:
