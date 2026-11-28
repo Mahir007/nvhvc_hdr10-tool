@@ -1,6 +1,6 @@
 # Contributing
 
-The [README](README.md) covers setup, building and the checks to run. [CLAUDE.md](CLAUDE.md) has
+The [README](README.md) covers setup, building and the checks to run. [AGENTS.md](AGENTS.md) has
 the commit and pull request rules.
 
 ## CI
