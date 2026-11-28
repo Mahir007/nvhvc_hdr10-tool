@@ -1,6 +1,11 @@
 [alias]
 xtask = "run --quiet --package xtask --"
 
+# Build for x86-64-v3 CPUs, the ones with AVX2, in both profiles, so a pre-release runs on the same
+# PCs as a release.
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["-C", "target-cpu=x86-64-v3"]
+
 # Link the C runtime into the exes, so they run on a PC without the Visual C++ Redistributable.
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]
