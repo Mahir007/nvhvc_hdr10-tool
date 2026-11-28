@@ -74,6 +74,11 @@ of Qt and Boost it needs) and GPAC, since the sandbox can't run the host's. The 
 file system, because the tools read the encode by its path and write the output beside it. Its
 temporary files go to `/var/tmp`, which is on disk, rather than `/tmp`.
 
+The bundled tools are built for x86-64-v3 as well. The manifest adds `-march=x86-64-v3` to the
+SDK's C and C++ flags, and passes it to Boost's b2 and to GPAC's configure, which don't read
+those. GMP is configured for Haswell, because it otherwise picks its assembly for the CPU that
+builds it.
+
 ```sh
 flatpak install --user flathub org.gnome.Sdk//51 org.freedesktop.Sdk.Extension.rust-stable//26.08
 flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/io.github.Mahir007.NvhvcHdr10Tool.yml
