@@ -1,5 +1,7 @@
 # Agent rules for nvhvc_hdr10-tool
 
+`CLAUDE.md` is a link to this file, so edit this one.
+
 nvhvc patches HDR10 signalling into NVENC HEVC encodes without re-encoding: it rewrites the SPS
 VUI colour fields and inserts mastering-display and content-light-level SEI. Crates:
 
@@ -13,24 +15,25 @@ VUI colour fields and inserts mastering-display and content-light-level SEI. Cra
 
 ## Git and pull requests
 
-The owner's global commit rules apply. `AGENTS.md` includes them under Commit messages. This
-project adds:
+The rules under Commit messages apply, with these additions:
 
 - Descriptions have no trailing period.
 - `style` is for formatting only, `build` for manifests, the lockfile, `build.rs` and dependency
   bumps, and `chore` for repo housekeeping such as `.gitattributes`.
 - Scopes: `core`, `cli`, `gtk`, `winui`, `gui` for a change that lands in both GUIs together,
-  `packaging` for the installer and Flatpak files, and `contributing` for contributor docs. No scope
-  for repo-wide changes.
+  `packaging` for the installer and Flatpak files, and `contributing` for contributor docs:
+  `CONTRIBUTING.md`, `AGENTS.md` and the README's Contributing section. Repo-wide changes and the
+  rest of the README take no scope. There are no other scopes.
 - A change that fits more than one type is split into one commit per type. Keep each commit
   building: land a core API before the GUI or CLI commit that uses it.
 - `Co-Authored-By:` stays the last trailer.
 - Work lands on `main` through pull requests. Until 1.0, PRs are merged with a merge commit, not
   squashed or rebased, so each commit stays on `main` as written. PR titles are milestone names
-  (`M10: ...`), matching the earlier PRs. This overrides the global rule that a PR title follows
-  Conventional Commits.
+  (`M10: ...`), matching the earlier PRs. This overrides the pull request title rule under Commit
+  messages.
 - From 1.0 on, PRs are squash-merged. The PR title becomes the commit subject, so it follows
   Conventional Commits and the milestone name moves to the PR body.
+- Keep home-folder paths out of commits, PRs and release notes.
 
 ## Pipeline
 
@@ -77,83 +80,16 @@ project adds:
 - The Flatpak carries its own ffmpeg, MKVToolNix and GPAC. The Windows builds use the ones on the
   system.
 - The Flatpak build cache is saved on any branch whose manifest has no cache yet, not only on
-  `main`. This is an exception to the global rule, because rebuilding the bundled tools takes
-  about 20 minutes.
-- Keep home-folder paths out of commits, PRs and release notes.
-
-## Development environment
-
-- Linux work (core, CLI, GTK, end-to-end runs) happens in the Debian WSL instance. Don't use the
-  other WSL distros without asking.
-- Keep cargo output and test outputs on ext4 (`CARGO_TARGET_DIR=$HOME/nvhvc-target`, `/tmp`).
-  The `/mnt/p` checkout is on 9P, which is slow for builds and MP4 assembly.
-- Build and run the Windows app through the devenv:
-  `/mnt/p/nvhvc_hdr10-tool-devenv/dev.sh cargo build -p nvhvc`. It runs from
-  `P:\nvhvc_hdr10-tool` in PowerShell 7. Plain `cargo` uses scoop's Rust and writes outside the
-  project and `-devenv` folders. Never use Windows PowerShell 5.1. Type-check from Linux first with
-  `cargo clippy -p nvhvc -p nvhvc-winui --target x86_64-pc-windows-msvc`.
-- Don't build from the junction path under `C:\Users`; cargo rebuilds whenever the path spelling
-  changes.
+  `main`. This is an exception to the caching rule under ci.yml, because rebuilding the bundled
+  tools takes about 20 minutes.
+- On Linux, type-check the Windows crates with
+  `cargo clippy -p nvhvc -p nvhvc-winui --target x86_64-pc-windows-msvc` before building them on
+  Windows.
 
 ## Reviews
 
 - Review subagents can edit files even when asked only for findings. Scope them read-only, then
   read the full `git diff` afterwards and check each finding against the actual file.
-
-## Environment (Debian WSL and Windows)
-
-### Debian WSL
-
-- Full access to sudo, KVM, apt and brew. Install and configure whatever
-  the work or research needs.
-
-### Windows host
-
-Project-specific rules about Windows override this section.
-
-#### Where to work
-
-- The folder the work starts in is the project folder.
-- Create a `<project>-devenv` folder next to it when the work needs one
-  (`Project 2` and `Project 2-devenv`). It holds whatever the work needs
-  that doesn't belong in the project.
-- Work in both folders without asking.
-- Everything else on Windows is off-limits by default. Ask before
-  touching it and agree the scope. Ask again for each new task that needs
-  it.
-
-#### Tools
-
-- Prefer portable versions of tools, because they can stay in the
-  `-devenv` folder.
-- If there is no portable version, use the scoop version. Scoop installs
-  outside both folders, so ask first.
-
-#### Change record
-
-- Record every change on Windows outside the project and `-devenv` folders
-  as it is made (installs, files, settings, PATH, registry, scheduled
-  tasks).
-- In the `-devenv` folder, record only the tools you download.
-- Also record broad scans and reads of personal or sensitive locations on
-  Windows.
-- Keep the record in `system-changes.ods` in the `-devenv` folder.
-  `system-changes.csv` next to it is the backing file: edit the CSV, then
-  regenerate the .ods from it. Ensure the resulting .ods is Excel compatible.
-- One row per change, or per task for reads. Columns: ID, date, type,
-  item, version, source, location, size, command, integrity, status,
-  revert step, date reversed, why, approved, notes.
-- Approved quotes who approved the action and when. Leave it empty for
-  tools in the `-devenv` folder. The revert step is a runnable command
-  wherever there is one.
-- In notes, say what a search or scan did not cover.
-- Format the .ods properly: frozen and styled header, sized columns,
-  wrapped text, filters, dates as real date cells, and a total of what is
-  still on disk that counts nested locations once. Store size in bytes and
-  use a number format to display it as B, MB or GB.
-- Reverse all changes by the end of the project. Dry-run each reversal
-  where the tool supports it. Keep the record until the user has reviewed
-  it.
 
 ## Writing style for READMEs and other docs
 
@@ -247,6 +183,16 @@ picks one.
 - The build job picks the profile from the version. `0.0.0-dev+<sha7>`,
   alpha and beta builds use fast. Release candidates and final releases
   use release. Tests always use fast.
+- Both profiles target the same minimum systems, so a pre-release runs
+  wherever the release will:
+  - macOS 12 or later: `MACOSX_DEPLOYMENT_TARGET=12.0`, or
+    `-mmacosx-version-min=12.0`.
+  - x86_64 CPUs from x86-64-v3 (AVX2): `-march=x86-64-v3`, Rust
+    `-C target-cpu=x86-64-v3`, Go `GOAMD64=v3`, MSVC `/arch:AVX2`.
+  - arm64 CPUs from ARMv8.2-A: `-march=armv8.2-a`, Rust
+    `-C target-feature=+v8.2a`, Go `GOARM64=v8.2`, MSVC `/arch:armv8.2`.
+    On macOS, use `-mcpu=apple-m1` instead, which every Apple silicon Mac
+    supports. Rust already defaults to it there.
 - fast: build time matters most. Binary size and speed don't.
   - No optimisation: `-O0`, Rust's `dev` profile, .NET `Debug`. No LTO,
     stripping or packing.
@@ -259,16 +205,19 @@ picks one.
   matter.
   - Optimise fully: `-O3`, Rust `opt-level = 3`. Add LTO across all code,
     one codegen unit, and dead-code removal
-    (`-ffunction-sections -fdata-sections -Wl,--gc-sections`). Rust also
-    gets `panic = "abort"`.
+    (`-ffunction-sections -fdata-sections -Wl,--gc-sections`; on macOS,
+    `-Wl,-dead_strip`). Rust also gets `panic = "abort"`.
   - Strip everything. Don't build or ship debug info, symbol tables or
     symbol files (`.pdb`, `.dSYM`, `.debug`). Go: `-trimpath -ldflags='-s -w'`.
     Rust: `strip = true`, `debug = false`. C and C++: `-s`, or
-    `strip --strip-all`.
+    `strip --strip-all`. On macOS the linker ignores `-s`, so run `strip`
+    on the binary. Strip before code signing, because changing a signed
+    file breaks its signature.
   - Pack with UPX `--best --lzma`. Pin UPX and cache it like any other
     tool. Skip packing on targets UPX doesn't support, and on macOS, where
-    UPX output breaks code signing and needs `--force-macos`. The check job
-    runs the packed binary, so a bad pack fails CI.
+    UPX output breaks code signing and needs `--force-macos`. Also skip it
+    when the package format already compresses its contents (AppImage,
+    Flatpak). The check job runs the packed binary, so a bad pack fails CI.
 
 ### ci.yml
 
