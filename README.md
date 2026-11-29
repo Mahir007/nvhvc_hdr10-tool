@@ -150,7 +150,7 @@ Set this before the cargo commands in the next sections. `brew list --versions g
 version for `gcc-16`.
 
 ```sh
-export RUSTFLAGS="-C linker=gcc-16"
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=gcc-16
 ```
 
 ## Building and running
