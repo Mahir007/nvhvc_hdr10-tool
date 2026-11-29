@@ -59,6 +59,20 @@ x86-64-v3, and CI checks the exe's imports with `check-crt.ps1`.
 
 Locally, `cargo build` builds the fast one and `cargo build --release` the other.
 
+A local build can target your CPU family instead of x86-64-v3. The `native` line of
+`rustc --print target-cpus` names it, such as `znver2`. `RUSTFLAGS` replaces both settings in
+`.cargo/config.toml`, so on Windows it adds the static C runtime back:
+
+```sh
+# Linux
+export RUSTFLAGS="-C target-cpu=znver2"
+```
+
+```powershell
+# Windows
+$env:RUSTFLAGS = "-C target-cpu=znver2 -C target-feature=+crt-static"
+```
+
 ## Packaging
 
 ### One binary
