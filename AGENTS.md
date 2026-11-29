@@ -197,6 +197,15 @@ picks one.
     `-C target-feature=+v8.2a`, Go `GOARM64=v8.2`, MSVC `/arch:armv8.2`.
     On macOS, use `-mcpu=apple-m1` instead, which every Apple silicon Mac
     supports. Rust already defaults to it there.
+  - A local build targets the host's CPU family instead: `-march=znver2`
+    on x86_64, and on arm64 `-mcpu=neoverse-n1` (`-mcpu=apple-m2` on a
+    Mac) in place of `-march`, which would override it. Rust uses
+    `-C target-cpu=<family>` on all of them. Find the family in the
+    `native` line of `rustc --print target-cpus`, or on x86_64 with
+    `gcc -march=native -Q --help=target | grep -m1 'march='`. Pass it on
+    the command line or in an environment variable, not in the project's
+    build files, and don't ship the result. Go and MSVC can't target a CPU
+    family, so they keep the minimums above.
 - fast: build time matters most. Binary size and speed don't.
   - No optimisation: `-O0`, Rust's `dev` profile, .NET `Debug`. No LTO,
     stripping or packing.
