@@ -43,8 +43,13 @@ folder to copy the Windows App SDK runtime into by the profile's name, and only 
 `release`.
 
 UPX doesn't pack the Flatpak: its bundle is compressed already, and packed binaries would make
-OSTree's deltas between updates much larger. On Linux with glibc, which covers the tests and the
-Flatpak, Rust links with rust-lld by default. The Windows builds keep their default linker.
+OSTree's deltas between updates much larger.
+
+On Linux with glibc, which covers the tests and the Flatpak, Rust links with rust-lld by default.
+The Windows builds keep link.exe. `crates/nvhvc/build.rs` has it merge `nvhvc.manifest` with the
+manifest windows-reactor-setup adds, which hasn't been tried with rust-lld. Cargo can't set the
+linker for one profile, so rust-lld would change the release build too, and the Windows builds
+link in seconds as it is.
 
 Both profiles build for x86-64-v3 CPUs, the ones with AVX2, so a pre-release runs wherever the
 release will. On Windows, they also link the C runtime into `nvhvc.exe`, so it runs without the
