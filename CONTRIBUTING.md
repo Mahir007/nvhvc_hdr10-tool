@@ -1,7 +1,171 @@
 # Contributing
 
-The [README](README.md) covers setup, building and the checks to run. [AGENTS.md](AGENTS.md) has
-the commit and pull request rules.
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), and a UI
+change goes into both GUIs. [AGENTS.md](AGENTS.md) has the full rules, scopes included.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `crates/nvhvc-core` | Bitstream editing, tool discovery, the probe/extract/patch/remux pipeline, settings, and the presentation model both GUIs use (`uimodel`). |
+| `crates/nvhvc` | The `nvhvc` binary: the command-line tool and the app. |
+| `crates/nvhvc-gtk` | GTK 4 + libadwaita app, a library that `nvhvc` opens. Empty on anything but Linux. |
+| `crates/nvhvc-winui` | WinUI 3 app on [windows-reactor](https://crates.io/crates/windows-reactor), a library that `nvhvc` opens. Empty on anything but Windows. |
+| `xtask` | `cargo xtask release-notes`, which writes the release notes. |
+| `packaging` | Flatpak manifest, Inno Setup script, desktop file, metainfo, icons and store screenshots. |
+| `docs/assets` | The README's download buttons. |
+
+The app crates are empty on the other platform, so `cargo build` and `cargo test` work for the
+whole workspace on either.
+
+## Requirements
+
+- Rust 1.92 or later, 1.95 for `nvhvc`. Install it with rustup; distribution packages are
+  often older.
+- Linux: GTK 4.18 or later, libadwaita 1.8 or later, pkg-config, and gcc as the linker.
+- Windows: Visual Studio 2022 Build Tools with the C++ workload (MSVC and the Windows SDK).
+- The media tools the pipeline runs. They're needed to run the app and the pipeline examples, not
+  to build.
+
+| Tool | Package | Needed for |
+| --- | --- | --- |
+| ffmpeg, ffprobe | FFmpeg | everything |
+| mkvmerge, mkvextract | MKVToolNix | everything |
+| MP4Box | GPAC | MP4 output |
+
+Tools are found through a custom path in settings, then `PATH`, then the default install folders
+under `Program Files` on Windows.
+
+## Windows setup
+
+winget:
+
+```powershell
+winget install Rustlang.Rustup Git.Git Gyan.FFmpeg MoritzBunkus.MKVToolNix GPAC.GPAC
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+Chocolatey (elevated shell):
+
+```powershell
+choco install rustup.install git ffmpeg mkvtoolnix gpac visualstudio2022-workload-vctools
+```
+
+Scoop (it has no package for the Build Tools, so they come from the second winget command):
+
+```powershell
+scoop bucket add extras
+scoop install rustup git ffmpeg mkvtoolnix gpac
+```
+
+Then, in a new terminal:
+
+```powershell
+rustup default stable
+```
+
+## Linux setup
+
+apt (Debian 14 or later, Ubuntu 25.10 or later):
+
+```sh
+sudo apt install gcc git rustup pkg-config libgtk-4-dev libadwaita-1-dev ffmpeg mkvtoolnix
+rustup default stable
+```
+
+Debian and Ubuntu don't package GPAC. For MP4 output, install [Homebrew](https://brew.sh) and run
+`brew install gpac`.
+
+dnf (Fedora 43 or later, with [RPM Fusion](https://rpmfusion.org/Configuration) enabled):
+
+```sh
+sudo dnf install --allowerasing gcc git rustup gtk4-devel libadwaita-devel ffmpeg mkvtoolnix gpac
+rustup-init -y && . ~/.cargo/env
+```
+
+Fedora's own `ffmpeg-free` has no HEVC decoder, and the probe decodes HEVC frames.
+`--allowerasing` lets RPM Fusion's `ffmpeg` replace it.
+
+pacman (Arch):
+
+```sh
+sudo pacman -S --needed gcc git rustup pkgconf gtk4 libadwaita ffmpeg mkvtoolnix-cli gpac
+rustup default stable
+```
+
+### Homebrew
+
+Use Homebrew if your distribution ships a GTK older than 4.18 or a libadwaita older than 1.8.
+Homebrew's GTK needs glibc 2.38, and a compiler on an older glibc can't link it, so this installs
+Homebrew's glibc and compiler too. It uses `rust` rather than `rustup`, whose toolchain runs on
+the distribution's glibc and can't load the proc macros that Homebrew's compiler links.
+
+```sh
+brew install glibc gcc rust gtk4 libadwaita pkgconf ffmpeg mkvtoolnix gpac
+```
+
+Set this before the cargo commands in the next sections. `brew list --versions gcc` shows the
+version for `gcc-16`.
+
+```sh
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=gcc-16
+```
+
+## Building and running
+
+```sh
+git clone https://github.com/Mahir007/nvhvc_hdr10-tool
+cd nvhvc_hdr10-tool
+cargo run -p nvhvc -- gui        # the app
+cargo run -p nvhvc -- tools      # the command-line tool; arguments go after --
+```
+
+`cargo build` uses the fast profile and `cargo build --release` the release one, which is slow to
+build. [Build profiles](#build-profiles) has the details.
+
+The first Windows build of `nvhvc` downloads the Windows App SDK runtime from nuget.org and copies
+it into the target directory next to the exe. The app runs from there without a system-wide runtime.
+To move the exe, move those files with it.
+
+## Checks
+
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets
+cargo test --workspace
+```
+
+The unit tests are in `nvhvc-core` and don't need the media tools.
+
+With rustup, the Windows app can be type-checked from Linux:
+
+```sh
+rustup target add x86_64-pc-windows-msvc
+cargo clippy -p nvhvc -p nvhvc-winui --target x86_64-pc-windows-msvc
+```
+
+Linking and running it needs Windows.
+
+## Debugging
+
+`NVHVC_TRACE=1` logs every external tool command and its duration to stderr. It works with the CLI
+and both GUIs.
+
+`nvhvc run --keep-intermediates` keeps the extracted stream, the patched stream and the timecode
+file.
+
+`nvhvc-core` has examples for working on one stage at a time:
+
+| Example | Does |
+| --- | --- |
+| `dump_nals FILE.hevc` | Lists the NAL units in an Annex B stream and prints SPS bytes. |
+| `patch_file IN.hevc OUT.hevc` | Patches a raw stream with a fixed HDR10 metadata set. |
+| `probe SOURCE` | Prints what ffprobe reports for a source. |
+| `run SOURCE ENCODE OUTPUT [CHROMA_LOC]` | Runs the whole pipeline. |
+
+```sh
+cargo run -p nvhvc-core --example dump_nals -- stream.hevc
+```
 
 ## CI
 
@@ -56,8 +220,6 @@ release will. On Windows, they also link the C runtime into `nvhvc.exe`, so it r
 Visual C++ Redistributable. Both settings are in `.cargo/config.toml`, and a `RUSTFLAGS` variable
 replaces them. So a build with `NVHVC_VERSION` set stops with an error if it doesn't target
 x86-64-v3, and CI checks the exe's imports with `check-crt.ps1`.
-
-Locally, `cargo build` builds the fast one and `cargo build --release` the other.
 
 A local build can target your CPU family instead of x86-64-v3. The `native` line of
 `rustc --print target-cpus` names it, such as `znver2`. `RUSTFLAGS` replaces both settings in
