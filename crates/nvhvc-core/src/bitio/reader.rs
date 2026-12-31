@@ -115,14 +115,4 @@ impl<'a> BitReader<'a> {
         }
         Ok(w.into_bitbuf())
     }
-
-    pub fn read_remaining(&mut self) -> BitBuf {
-        let mut w = BitWriter::new();
-        while self.bit_pos < self.len_bits() {
-            // Safe: bounded by len_bits().
-            let bit = self.read_bit().expect("bit within bounds");
-            w.write_bit(bit);
-        }
-        w.into_bitbuf()
-    }
 }

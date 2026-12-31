@@ -23,9 +23,6 @@ pub enum Error {
     #[error("stream contains no SPS NAL unit")]
     NoSps,
 
-    #[error("malformed SPS: {0}")]
-    MalformedSps(&'static str),
-
     #[error("could not find {tool}: {hint}")]
     ToolNotFound { tool: &'static str, hint: String },
 

@@ -139,12 +139,6 @@ pub fn resolve_detailed(tool: Tool, override_path: Option<&Path>) -> Resolution 
     Resolution::NotFound
 }
 
-pub fn resolve(tool: Tool, override_path: Option<&Path>) -> Option<PathBuf> {
-    resolve_detailed(tool, override_path)
-        .path()
-        .map(Path::to_path_buf)
-}
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Overrides {
@@ -293,7 +287,6 @@ mod tests {
             resolve_detailed(Tool::Ffprobe, Some(bogus)),
             Resolution::OverrideMissing(bogus.to_path_buf())
         );
-        assert_eq!(resolve(Tool::Ffprobe, Some(bogus)), None);
     }
 
     #[test]

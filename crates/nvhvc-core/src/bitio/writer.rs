@@ -56,11 +56,8 @@ impl BitWriter {
         self.write_bits(v, significant_bits);
     }
 
-    pub fn write_ue32(&mut self, value: u32) {
-        self.write_ue(u64::from(value));
-    }
-
     /// Appends a signed Exp-Golomb code, `se(v)`.
+    #[cfg(test)]
     pub fn write_se(&mut self, value: i64) {
         // Inverse of the reader mapping: 0 -> 0, 1 -> 1, -1 -> 2, 2 -> 3, -2 -> 4, ...
         let code_num = if value > 0 {

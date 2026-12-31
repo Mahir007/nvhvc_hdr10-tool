@@ -30,12 +30,6 @@ pub struct PatchReport {
     pub sei_insertions: usize,
 }
 
-impl PatchReport {
-    pub fn sei_inserted(&self) -> bool {
-        self.sei_insertions > 0
-    }
-}
-
 /// The SEI goes right before the first slice of each IRAP picture, after the VPS, SPS and PPS. An
 /// access unit that already has one is left alone, so patching twice changes nothing.
 pub fn patch_stream(input: &[u8], meta: &Hdr10Metadata) -> Result<(Vec<u8>, PatchReport)> {
@@ -189,7 +183,6 @@ mod tests {
         let (out, report) = patch_stream(&input, &meta()).unwrap();
         assert_eq!(report.sps_patched, 1);
         assert_eq!(report.sei_insertions, 1);
-        assert!(report.sei_inserted());
 
         let nals = find_nals(&out);
         let types: Vec<u8> = nals.iter().map(|n| n.nal_type).collect();
@@ -326,7 +319,6 @@ mod tests {
         m.content_light_level = None;
         let (out, report) = patch_stream(&input, &m).unwrap();
         assert_eq!(report.sei_insertions, 0);
-        assert!(!report.sei_inserted());
         assert!(!find_nals(&out).iter().any(|n| n.nal_type == NAL_PREFIX_SEI));
     }
 }

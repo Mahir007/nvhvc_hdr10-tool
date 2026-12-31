@@ -82,8 +82,6 @@ pub struct Mp4Track {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Mp4Plan {
-    /// The replaced video track, for its start offset.
-    pub video_index: Option<u64>,
     pub video_lang: Option<String>,
     pub video_name: Option<String>,
     /// In their original order.
@@ -235,7 +233,6 @@ fn parse_mp4_plan(json: &Value) -> Result<Mp4Plan> {
             // The first real video stream is replaced by the patched one; extras have no slot.
             "video" if !video_seen && !attached_pic => {
                 video_seen = true;
-                plan.video_index = Some(index);
                 plan.video_lang = lang.clone();
                 plan.video_name = name.clone();
             }

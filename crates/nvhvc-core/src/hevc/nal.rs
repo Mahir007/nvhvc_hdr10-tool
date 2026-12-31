@@ -4,9 +4,7 @@
 /// `nal_unit_type`, from H.265 Table 7-1.
 pub const NAL_VPS: u8 = 32;
 pub const NAL_SPS: u8 = 33;
-pub const NAL_PPS: u8 = 34;
 pub const NAL_PREFIX_SEI: u8 = 39;
-pub const NAL_SUFFIX_SEI: u8 = 40;
 
 /// `BLA_W_LP`.
 pub const NAL_IRAP_FIRST: u8 = 16;
