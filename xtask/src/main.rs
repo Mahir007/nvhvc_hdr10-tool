@@ -1,9 +1,3 @@
-//! Release tooling, run as `cargo xtask <command>`.
-//!
-//! `release-notes TAG REPO [FILE.sha256 ...]` prints the release notes for TAG as Markdown. REPO
-//! is `owner/name` on GitHub, and the `.sha256` files name the release's archives. Run it from
-//! a clone with the tag and its history.
-
 mod notes;
 
 use std::process::ExitCode;

@@ -1,14 +1,3 @@
-//! The nvhvc HDR10 HEVC patcher: the command-line tool, which also opens the app.
-//!
-//! Subcommands:
-//! * `tools` — show which external tools were found and where.
-//! * `probe` — read and print a source's HDR10 metadata.
-//! * `run`   — inject the source's HDR10 metadata into an encode (probe → extract → patch → remux).
-//! * `gui`   — open the app. On Windows, starting nvhvc.exe outside a terminal does the same.
-//!
-//! Custom tool paths can be given per-invocation (`--mkvmerge PATH`, …); these override both
-//! auto-detection and any persisted settings.
-
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
@@ -111,7 +100,7 @@ fn main() -> std::process::ExitCode {
     }
 }
 
-/// Opens the app and returns when its window closes.
+/// Returns when the window closes.
 #[cfg(windows)]
 fn open_app() -> std::process::ExitCode {
     match nvhvc_winui::run() {
@@ -123,7 +112,7 @@ fn open_app() -> std::process::ExitCode {
     }
 }
 
-/// Opens the app and returns when its window closes.
+/// Returns when the window closes.
 #[cfg(target_os = "linux")]
 fn open_app() -> std::process::ExitCode {
     nvhvc_gtk::run()

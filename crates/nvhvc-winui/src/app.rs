@@ -1,5 +1,3 @@
-//! The wizard component: its state, the messages that change it, and the work it starts.
-
 use std::sync::{Arc, Mutex, mpsc};
 
 use windows::UI::ViewManagement::UISettings;
@@ -15,51 +13,43 @@ use crate::model::*;
 use crate::palette::{Accent, Palette};
 use crate::{platform, views};
 
-/// Which file a pick, drop or probe is for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Slot {
     Source,
     Encode,
 }
 
-/// The values Preferences edits in a dialog.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PrefEditor {
-    /// A tool's custom path.
+    /// Its custom path.
     Tool(Tool),
     Folder,
     Suffix,
 }
 
-/// The open Preferences editor dialog and what has been typed into it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct PrefEdit {
     pub editor: PrefEditor,
     pub draft: String,
 }
 
-/// A control to hand keyboard focus to: a button that is recreated when its colours change, or
-/// the control a dialog opens on.
+/// What gets keyboard focus next: a button recreated when its colours change, or the control a
+/// dialog opens on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FocusTarget {
     Menu,
     Theme(ThemeMode),
-    /// The text box of the Preferences editor dialog, so typing can start at once.
     PrefInput,
-    /// Cancel in the overwrite prompt. WinUI gives Enter to the focused button, which would
-    /// otherwise still be Patch HDR10 underneath.
+    /// WinUI gives Enter to the focused button, which would otherwise still be Patch HDR10
+    /// underneath.
     OverwriteCancel,
 }
 
-/// Reported from worker threads through [`Events`].
+/// Sent from worker threads through [`Events`].
 #[derive(Clone, Debug)]
 pub enum Event {
-    Progress {
-        token: u32,
-        stage: usize,
-    },
+    Progress { token: u32, stage: usize },
     ColoursChanged,
-    /// Esc was pressed in the window.
     Escape,
 }
 
@@ -118,10 +108,9 @@ pub enum Message {
     CancelPref,
 }
 
-/// Worker threads (pipeline progress, system colour changes) report through a channel. One
-/// background task at a time waits on it and hands the next event to `update`, which re-arms
-/// the wait: reactor's message senders are UI-thread only, and a background task returns a
-/// single message.
+/// reactor's message senders only work on the UI thread, and a background task returns a single
+/// message. So worker threads report through a channel: one background task waits on it and hands
+/// the next event to `update`, which starts the wait again.
 struct Events {
     tx: mpsc::Sender<Event>,
     rx: Arc<Mutex<mpsc::Receiver<Event>>>,
@@ -147,7 +136,7 @@ pub struct Patcher {
     accent: Accent,
     pub theme: ThemeMode,
     events: Events,
-    /// Keeps the system colour subscription alive.
+    /// Dropping it ends the subscription.
     _colours: Option<UISettings>,
 
     pub stage: Stage,
@@ -155,19 +144,16 @@ pub struct Patcher {
     pub src_probe: Probe,
     pub encode: String,
     pub enc_probe: Probe,
-    /// The picked or derived output path; its extension is replaced by `container`'s
-    /// (see [`effective_output`]).
+    /// Picked or derived. [`effective_output`] replaces its extension with `container`'s.
     pub output: String,
-    /// The output container for this wizard run. Starts at the persisted default; a save
-    /// dialog pick with an explicit .mkv/.mp4 changes it.
+    /// Starts at the saved default. A save dialog pick that ends in .mkv or .mp4 changes it.
     pub container: Container,
-    /// The output path the user explicitly chose in the save dialog (which already warns about
-    /// overwriting). Auto-derived names that already exist get our own confirmation.
+    /// The path picked in the save dialog, which already warns about overwriting. Auto-derived
+    /// names get our own prompt.
     pub output_chosen_for: Option<String>,
-    /// Edited HDR10 metadata for the current source; `None` = detected values as-is.
+    /// `None` keeps the detected values.
     pub overrides: Option<Hdr10Metadata>,
     pub editing: Option<EditState>,
-    /// A file is being dragged over the drop zone on screen.
     pub drag_hover: bool,
 
     pub run: Run,
@@ -176,15 +162,13 @@ pub struct Patcher {
 
     pub menu_open: bool,
     pub menu_ref: ElementRef<Button>,
-    /// The theme switcher's buttons, in `views::theme_index` order.
+    /// In `views::theme_index` order.
     pub theme_refs: [ElementRef<Button>; 3],
-    /// The button to focus after the next render, with a serial that changes per request. The
-    /// menu and theme buttons are recreated when clicked (their colours change, see
-    /// `views::restyled`), which would otherwise drop focus mid-keyboard-navigation.
+    /// With a serial that changes per request. The menu and theme buttons are recreated when
+    /// clicked (see `views::restyled`), which would otherwise lose keyboard focus.
     pub refocus: Option<(u32, FocusTarget)>,
     pub prefs_open: bool,
     pub about_open: bool,
-    /// The Preferences editor dialog, while one is open.
     pub pref_edit: Option<PrefEdit>,
     pub pref_input_ref: ElementRef<TextBox>,
     pub overwrite_cancel_ref: ElementRef<Button>,
@@ -264,8 +248,8 @@ impl Component for Patcher {
                         };
                         self.palette = Palette::new(scheme, self.accent);
                     }
-                    // Closes the dialog on top. Preferences itself stays: Esc there also
-                    // closes an open container drop-down.
+                    // Preferences itself stays open, because Esc there also closes an open
+                    // container drop-down.
                     Event::Escape => {
                         if self.confirm_overwrite {
                             self.confirm_overwrite = false;
@@ -312,9 +296,8 @@ impl Component for Patcher {
                     let (path, container, rewritten) = normalize_output_pick(&path, self.container);
                     self.output = path.clone();
                     self.container = container;
-                    // The save dialog warned about an existing file, but only for the exact
-                    // name the user typed; a rewritten extension may collide unseen, so that
-                    // case keeps our own overwrite confirmation.
+                    // The save dialog only warned about the exact name the user typed. A rewritten
+                    // extension can collide unseen, so that case keeps our own overwrite prompt.
                     self.output_chosen_for = (!rewritten).then_some(path);
                 }
             }
@@ -322,7 +305,6 @@ impl Component for Patcher {
             Message::Continue => self.stage = Stage::Encode,
             Message::Back => {
                 if matches!(self.run, Run::Done(_)) {
-                    // Back from the result screen dismisses it (returns to the encode screen).
                     self.run = Run::Idle;
                 } else {
                     self.stage = Stage::Source;
@@ -352,7 +334,6 @@ impl Component for Patcher {
                 }
             }
             Message::ResetRow => {
-                // Re-apply this row's detected values over the current override.
                 if let (Some(edit), Some(detected), Some(current)) = (
                     self.editing.take(),
                     self.detected_metadata(),
@@ -402,7 +383,7 @@ impl Component for Patcher {
                 self.menu_open = !self.menu_open;
                 self.focus(FocusTarget::Menu);
             }
-            // Dismissed by clicking away: focus returns to the button, as with a flyout.
+            // Clicking away returns focus to the button, as a flyout does.
             Message::CloseMenu => {
                 self.menu_open = false;
                 self.focus(FocusTarget::Menu);
@@ -421,7 +402,6 @@ impl Component for Patcher {
             }
             Message::OpenHelp => {
                 self.menu_open = false;
-                // Same target as the GTK Help entry.
                 platform::open_path("https://github.com/Mahir007/nvhvc_hdr10-tool");
             }
             Message::OpenAbout => {
@@ -435,9 +415,8 @@ impl Component for Patcher {
                 self.pref_edit = None;
             }
             Message::SetContainer(Some(container)) => {
-                // Persisted immediately, and applied to the wizard too unless the user already
-                // picked an output file explicitly (their pick wins). The combo also reports its
-                // initial selection, which is the persisted value and changes nothing.
+                // Applies to the current run too, unless the user has picked an output file. The
+                // combo also reports its initial selection, which changes nothing.
                 let mut settings = Settings::load();
                 if Container::from_setting(settings.default_container.as_deref()) != container {
                     settings.default_container = Some(container.as_setting().to_owned());
@@ -482,7 +461,7 @@ impl Component for Patcher {
 }
 
 impl Patcher {
-    /// The stage on screen: a finished run shows the result screen.
+    /// A finished run shows the result screen.
     pub fn shown_stage(&self) -> Stage {
         match (&self.stage, &self.run) {
             (Stage::Encode, Run::Done(_)) => Stage::Result,
@@ -494,18 +473,15 @@ impl Patcher {
         matches!(self.run, Run::Running { .. })
     }
 
-    /// The source's detected HDR10 metadata, once its probe is in.
     pub fn detected_metadata(&self) -> Option<Hdr10Metadata> {
         self.src_probe.ready().map(|p| p.hdr.to_metadata())
     }
 
-    /// The metadata that will be written: the overrides, else the detected values.
     pub fn effective_metadata(&self) -> Option<Hdr10Metadata> {
         self.overrides.or_else(|| self.detected_metadata())
     }
 
-    /// The tools the current wizard inputs need that aren't available (empty until an encode
-    /// is picked). Drives the stage-2 warning and the disabled Patch button.
+    /// Empty until an encode is picked.
     pub fn missing_tools(&self) -> Vec<Tool> {
         if self.encode.is_empty() {
             return Vec::new();
@@ -522,15 +498,14 @@ impl Patcher {
             Slot::Source => {
                 self.source = path.clone();
                 self.src_probe = Probe::Loading;
-                // A new source invalidates any edits made against the old one.
+                // The edits were made against the old source.
                 self.overrides = None;
                 self.editing = None;
             }
             Slot::Encode => {
                 self.encode = path.clone();
                 self.enc_probe = Probe::Loading;
-                // Settings are re-read so a default folder/suffix change in Preferences applies
-                // to the very next pick.
+                // Read again, so a change in Preferences applies to the next pick.
                 let settings = Settings::load();
                 self.output = default_output(
                     &path,
@@ -552,7 +527,6 @@ impl Patcher {
         }
     }
 
-    /// Starts the pipeline on a worker thread; progress arrives as [`Event::Progress`].
     fn launch(&mut self, cx: &ComponentContext<Self>) {
         self.run_token += 1;
         let token = self.run_token;
@@ -570,7 +544,7 @@ impl Patcher {
         });
     }
 
-    /// Back to an empty wizard; the theme and persisted prefs stay.
+    /// The theme and the saved preferences stay.
     fn reset_wizard(&mut self) {
         self.stage = Stage::Source;
         self.source.clear();
@@ -578,7 +552,6 @@ impl Patcher {
         self.encode.clear();
         self.enc_probe = Probe::Idle;
         self.output.clear();
-        // A fresh wizard re-reads the persisted default (mirrors GTK's reset).
         self.container = Container::from_setting(Settings::load().default_container.as_deref());
         self.output_chosen_for = None;
         self.overrides = None;
@@ -598,7 +571,6 @@ impl Patcher {
     }
 }
 
-/// The colour scheme a theme choice renders in.
 fn scheme_for(theme: ThemeMode) -> ColorScheme {
     let dark = match theme {
         ThemeMode::Light => false,
@@ -612,7 +584,7 @@ fn scheme_for(theme: ThemeMode) -> ColorScheme {
     }
 }
 
-/// Runs ffprobe on `path` (called on a worker thread).
+/// Called on a worker thread.
 fn probe_file(path: &str) -> Result<FileProbe, String> {
     let settings = Settings::load();
     let tools = Toolset::discover(&settings.tool_overrides);
@@ -627,7 +599,7 @@ fn probe_file(path: &str) -> Result<FileProbe, String> {
     })
 }
 
-/// Runs the pipeline (called on a worker thread), reporting each stage's 0..=5 index.
+/// Called on a worker thread. Reports each stage's index, from 0 to 5.
 fn run_pipeline(
     source: &str,
     encode: &str,
@@ -651,8 +623,7 @@ fn run_pipeline(
         &mut |stage| progress(stage_index(stage)),
     )
     .map_err(|e| e.to_string())?;
-    // Hold the finished state (checkmark + 100%) briefly so completion registers before the
-    // result screen replaces it.
+    // Shows the finished state for a moment before the result screen replaces it.
     std::thread::sleep(std::time::Duration::from_millis(1500));
     Ok(RunSummary {
         output: report.output.display().to_string(),
@@ -664,7 +635,6 @@ fn run_pipeline(
     })
 }
 
-/// Maps a pipeline stage to the 0..=5 progress index shown in the processing view.
 fn stage_index(stage: PipeStage) -> usize {
     match stage {
         PipeStage::Probing => 0,
@@ -676,12 +646,11 @@ fn stage_index(stage: PipeStage) -> usize {
     }
 }
 
-/// What a Preferences editor starts from: the saved value, or empty when it is unset.
 fn pref_value(editor: PrefEditor) -> String {
     let mut settings = Settings::load();
     match editor {
-        // The saved override, even when it doesn't resolve, so a wrong path can be corrected.
-        // Without one, where the tool was found.
+        // The saved path, even when it doesn't resolve, so it can be corrected. Without one, where
+        // the tool was found.
         PrefEditor::Tool(tool) => tool_override(&mut settings, tool)
             .clone()
             .or_else(|| {
@@ -704,7 +673,6 @@ fn pref_value(editor: PrefEditor) -> String {
     }
 }
 
-/// Persists a Preferences editor's value.
 fn save_pref(editor: PrefEditor, value: String) {
     let mut settings = Settings::load();
     match editor {
@@ -716,8 +684,7 @@ fn save_pref(editor: PrefEditor, value: String) {
             let value = value.trim();
             settings.default_output_dir = (!value.is_empty()).then(|| value.into());
         }
-        // Kept verbatim (a leading space is meaningful in a suffix); only a blank entry resets
-        // to the default.
+        // Kept as typed, because a leading space matters in a suffix. Only a blank entry resets it.
         PrefEditor::Suffix => {
             settings.default_output_suffix = (!value.trim().is_empty()).then_some(value);
         }
@@ -725,7 +692,7 @@ fn save_pref(editor: PrefEditor, value: String) {
     let _ = settings.save();
 }
 
-/// A tool's custom path in settings; `None` means auto-detect.
+/// `None` is auto-detect.
 fn tool_override(settings: &mut Settings, tool: Tool) -> &mut Option<std::path::PathBuf> {
     let o = &mut settings.tool_overrides;
     match tool {

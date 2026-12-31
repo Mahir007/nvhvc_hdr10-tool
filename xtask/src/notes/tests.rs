@@ -311,7 +311,6 @@ fn checksums_follow_the_table() {
     assert!(!notes.contains("\n\n\n"));
 }
 
-/// A throwaway git repository, deleted when dropped.
 struct TempRepo {
     dir: std::path::PathBuf,
     config: std::path::PathBuf,

@@ -18,7 +18,5 @@ nvhvc-gtk.workspace = true
 [target.'cfg(windows)'.dependencies]
 nvhvc-winui.workspace = true
 
-# Stages the Windows App SDK runtime and embeds the exe's manifest on Windows. build.rs does
-# nothing on other platforms.
 [build-dependencies]
 windows-reactor-setup = "0.100"

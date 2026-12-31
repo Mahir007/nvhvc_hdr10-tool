@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Print the app's metainfo for a build of VERSION.
-
-Fills the template's <releases> from the version tags in HEAD's history, newest first, with
-VERSION first when no tag has it. Pre-releases and dev builds are development releases. A
-tagged release links to its GitHub release, and the tag's message after its first line becomes
-its description: paragraphs, "- " lists, `code`, and links shown as their text. The screenshot
-links point at HEAD's commit, and each screenshot must exist there. Run it in a clone with the
-tags.
-
-Usage: metainfo.py VERSION
-"""
-
 import html
 import re
 import subprocess
@@ -101,7 +89,7 @@ def releases(version):
 
 def main():
     if len(sys.argv) != 2 or not VERSION.match(sys.argv[1]):
-        sys.exit(__doc__.strip().splitlines()[-1])
+        sys.exit("usage: metainfo.py VERSION")
     template = TEMPLATE.read_text(encoding="utf-8")
     for path in re.findall(r"@COMMIT@/([^<]+)", template):
         if not (ROOT / path).is_file():

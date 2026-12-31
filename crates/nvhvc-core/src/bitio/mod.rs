@@ -1,13 +1,5 @@
-//! MSB-first bit I/O with Exp-Golomb coding.
-//!
-//! HEVC RBSP data is a big-endian bit stream: the first bit of the stream is the most significant
-//! bit of the first byte. [`BitReader`] and [`BitWriter`] operate on that convention. They work on
-//! *RBSP* bytes — i.e. after emulation-prevention bytes have been removed (see
-//! [`crate::hevc::nal`]).
-//!
-//! A [`BitBuf`] is an owned run of bits of an exact (not necessarily byte-aligned) length. It lets
-//! us lift an untouched region of a parameter set out as raw bits and splice it back in at a
-//! different bit offset, which is the heart of the surgical SPS edit.
+//! [`BitReader`] and [`BitWriter`] work on RBSP bytes, most significant bit first.
+//! Emulation-prevention bytes are already removed (see [`crate::hevc::nal`]).
 
 mod reader;
 mod writer;
@@ -15,20 +7,14 @@ mod writer;
 pub use reader::BitReader;
 pub use writer::BitWriter;
 
-/// An owned sequence of bits with an exact length.
-///
-/// Bits are packed MSB-first into `bytes`; only the first `bit_len` bits are meaningful and any
-/// padding in the final byte is zero.
+/// Only the first `bit_len` bits count. Padding in the last byte is zero.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BitBuf {
-    /// Backing bytes, MSB-first. `bytes.len() == bit_len.div_ceil(8)`.
     pub bytes: Vec<u8>,
-    /// Number of meaningful bits.
     pub bit_len: usize,
 }
 
 impl BitBuf {
-    /// Returns `true` if there are no bits.
     pub fn is_empty(&self) -> bool {
         self.bit_len == 0
     }
@@ -115,8 +101,6 @@ mod tests {
 
     #[test]
     fn bitbuf_copy_roundtrip_across_alignment() {
-        // Build a payload, slice out a non-byte-aligned middle region, then reassemble it at a
-        // different offset and confirm the region's bits are preserved.
         let mut w = BitWriter::new();
         w.write_bits(0b11010, 5); // prefix
         w.write_bits(0xDEAD_BEEF, 32); // region of interest
@@ -128,7 +112,6 @@ mod tests {
         let region = r.read_bitbuf(32).unwrap();
         assert_eq!(region.bit_len, 32);
 
-        // Reassemble with a *different* prefix length to force a different alignment.
         let mut w2 = BitWriter::new();
         w2.write_bits(0b1, 1); // shorter prefix -> region now starts at bit 1
         w2.append_bitbuf(&region);

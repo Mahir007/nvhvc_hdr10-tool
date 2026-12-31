@@ -1,20 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-<#
-.SYNOPSIS
-Opens the app and checks that it shows a window and stays up for five seconds after that.
-
-.DESCRIPTION
-Starts nvhvc.exe with `gui`, waits up to two minutes for its window, and stops it afterwards.
-Right after Setup installs the Windows App Runtime, the first start has taken almost 30 seconds on
-the runners, with the app idle and waiting on Windows.
-#>
 param(
     [Parameter(Mandatory)] [string] $Exe
 )
 $ErrorActionPreference = 'Stop'
+# Right after Setup installs the Windows App Runtime, the first start has taken almost 30 seconds on
+# the runners, with the app idle and waiting on Windows.
 $limit = 120
 
-# What the exe writes to stderr, such as the error that ended it.
 $stderr = [IO.Path]::GetTempFileName()
 $process = Start-Process -FilePath $Exe -ArgumentList gui -PassThru -RedirectStandardError $stderr
 # Keeps the exit code readable once the process has ended.

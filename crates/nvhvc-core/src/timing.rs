@@ -1,8 +1,5 @@
-//! Capturing the encoded video track's exact per-frame timestamps.
-//!
-//! Because extracting to a raw Annex B elementary stream discards container timing, we capture the
-//! original timestamps separately and re-apply them at remux. This reproduces the encode's timing
-//! exactly — CFR or VFR alike — instead of forcing a constant frame rate.
+//! A raw Annex B stream has no container timing, so the encode's timestamps are captured on their
+//! own and re-applied at the remux.
 
 use std::path::Path;
 
@@ -11,49 +8,36 @@ use serde_json::Value;
 use crate::error::{Error, Result};
 use crate::tools::{self, Tool, path_arg};
 
-/// The original video track's container-level properties, re-applied to the patched video so
-/// the remux stays a carbon copy of the encode (raw HEVC carries none of these).
+/// Raw HEVC carries none of these.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VideoProps {
-    /// ISO 639 language (`und` and empty are treated as absent).
+    /// ISO 639. `und` and empty count as absent.
     pub language: Option<String>,
-    /// Track name/title.
     pub name: Option<String>,
-    /// Default-track flag.
     pub default: Option<bool>,
-    /// Forced-display flag.
     pub forced: Option<bool>,
-    /// Display dimensions like `"1920x1038"` (carries anamorphic/display aspect).
+    /// Such as `"1920x1038"`. It carries the display aspect.
     pub display_dimensions: Option<String>,
 }
 
-/// What `mkvmerge -J` reports about a Matroska file's tracks: the video track to re-time,
-/// plus a summary of everything a remux carries over (for the front-ends' result screens).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MkvTracks {
-    /// The first video track's mkvmerge track ID.
     pub video_track_id: u64,
-    /// Total number of tracks in the container (video + audio + subtitles + other).
     pub total: usize,
-    /// Human-readable codec name of each audio track, in order (e.g. `["Opus"]`).
+    /// One for each audio track, such as `["Opus"]`.
     pub audio_codecs: Vec<String>,
-    /// Number of subtitle tracks.
     pub subtitle_count: usize,
-    /// Total chapter entries in the container (0 = no chapters).
     pub chapters: usize,
-    /// The original video track's carbon-copy properties.
     pub video: VideoProps,
 }
 
-/// Identifies a file's tracks via `mkvmerge -J` (mkvmerge reads MP4/MOV and more, not just
-/// Matroska, so this works for any encode the remux can carry tracks from).
+/// mkvmerge reads MP4 and MOV too.
 pub fn identify_mkv(mkvmerge: &Path, file: &Path) -> Result<MkvTracks> {
     let stdout = tools::run_capture(mkvmerge, Tool::Mkvmerge, &["-J", path_arg(file)?])?;
     let json: Value = serde_json::from_slice(&stdout)?;
     parse_identify_json(&json)
 }
 
-/// Parses an `mkvmerge -J` document (separated out for testing).
 fn parse_identify_json(json: &Value) -> Result<MkvTracks> {
     let tracks = json["tracks"].as_array().ok_or(Error::Probe {
         what: "mkvmerge -J",
@@ -115,12 +99,11 @@ fn parse_identify_json(json: &Value) -> Result<MkvTracks> {
     })
 }
 
-/// Identifies the first video track's mkvmerge track ID in a Matroska file.
 pub fn video_track_id(mkvmerge: &Path, file: &Path) -> Result<u64> {
     Ok(identify_mkv(mkvmerge, file)?.video_track_id)
 }
 
-/// Whether `file` is (by extension) a Matroska container — i.e. whether mkvextract can read it.
+/// By extension. mkvextract only reads Matroska.
 pub fn is_matroska(file: &Path) -> bool {
     matches!(
         file.extension()
@@ -131,15 +114,11 @@ pub fn is_matroska(file: &Path) -> bool {
     )
 }
 
-/// Writes the exact per-frame timestamps of `file`'s first video stream to a v2 timecode file,
-/// synthesized from `ffprobe` packet timestamps — the capture path for encodes that aren't
-/// Matroska (mkvextract only reads Matroska).
+/// For encodes that aren't Matroska, which mkvextract can't read.
 ///
-/// Packets arrive in decode order while a v2 file wants presentation order, so the PTS values
-/// are sorted. Millisecond values keep their fractional (sub-ms) precision, though mkvmerge
-/// quantizes to its 1 ms timestamp scale at mux — the same granularity every Matroska encode
-/// has natively. A trailing end marker mirrors mkvextract's output so the final frame's
-/// duration survives the remux (and frame counting stays uniform across both capture paths).
+/// Packets come in decode order and a v2 file is in presentation order, so the timestamps are
+/// sorted. An end marker like mkvextract's keeps the final frame's duration. Values keep their
+/// fraction of a millisecond, though mkvmerge rounds to 1 ms.
 pub fn extract_timestamps_ffprobe(ffprobe: &Path, file: &Path, out: &Path) -> Result<()> {
     let stdout = tools::run_capture(
         ffprobe,
@@ -161,8 +140,6 @@ pub fn extract_timestamps_ffprobe(ffprobe: &Path, file: &Path, out: &Path) -> Re
     Ok(())
 }
 
-/// Builds the v2 timecode file body from an ffprobe `-show_entries packet=pts_time` document
-/// (separated out for testing).
 fn timestamps_v2_from_packets(json: &Value) -> Result<String> {
     let packets = json["packets"].as_array().ok_or(Error::Probe {
         what: "ffprobe packets",
@@ -208,11 +185,8 @@ fn timestamps_v2_from_packets(json: &Value) -> Result<String> {
     Ok(body)
 }
 
-/// The first timestamp and final end marker of a v2 timecode file, in milliseconds.
-///
-/// The MP4 mux needs these to rebuild the video's start offset (MP4Box rebases imported
-/// tracks to zero) and to size its edit list: `first` is the empty-edit duration, `end -
-/// first` the media duration presented.
+/// In milliseconds. `first` is the start offset, which MP4Box needs as an empty edit, and `end -
+/// first` the duration.
 pub fn v2_span(timecodes: &Path) -> Result<(f64, f64)> {
     let text = std::fs::read_to_string(timecodes)?;
     let mut values = text
@@ -228,13 +202,9 @@ pub fn v2_span(timecodes: &Path) -> Result<(f64, f64)> {
     Ok((first, end))
 }
 
-/// Writes the exact per-frame timestamps of `track_id` in `file` to a v2 timecode file at `out`.
-///
-/// mkvextract emits a **v2** file (timestamps in display/presentation order), which is exactly what
-/// `mkvmerge --timestamps` expects; feeding it back reproduces every frame's PTS bit-for-bit
-/// (verified against real encodes). Note: re-timing a B-frame HEVC stream this way makes ffmpeg's
-/// strict decode path emit a few "non-monotonic DTS" notices — these are a decoder DTS-reconstruction
-/// artifact (the muxed container is valid; `ffmpeg -c copy` is clean) and do not affect playback.
+/// mkvextract writes a v2 file in presentation order, which `mkvmerge --timestamps` takes as it is.
+/// ffmpeg's decoder then logs a few "non-monotonic DTS" messages for a stream with B-frames. The
+/// file is valid and plays normally.
 pub fn extract_timestamps_mkv(
     mkvextract: &Path,
     file: &Path,

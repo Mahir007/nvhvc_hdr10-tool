@@ -25,9 +25,7 @@ env:
   CARGO_TERM_COLOR: always
   # For the GTK app. Ubuntu 26.04 has GTK 4.22 and libadwaita 1.9.
   GTK_PACKAGES: libgtk-4-dev libadwaita-1-dev
-  # Packs the binaries of a release build.
   UPX_VERSION: 5.3.0
-  # Compiles the Windows installer.
   INNO_VERSION: 7.1.1
 
 jobs:
@@ -112,9 +110,6 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
-  # The installer and the portable exe, both with one nvhvc.exe that uses the Windows App Runtime
-  # installed on the system. The build runs on the target, so it checks each the way a user installs
-  # it.
   build-windows:
     runs-on: windows-latest
     timeout-minutes: 45
@@ -163,8 +158,6 @@ jobs:
             Copy-Item "$env:RUNNER_TEMP\upx-$env:UPX_VERSION-win64\upx.exe" $dir
           }
           $dir >> $env:GITHUB_PATH
-      # The portable exe, and the exe the installer carries. A fast build also has its
-      # .pdb file, for backtraces, which releases list beside the portable exe.
       - name: Stage the app
         run: |
           $bin = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP framework-bin)
@@ -208,8 +201,7 @@ jobs:
           shopt -s nullglob
           for f in *.exe *.pdb; do sha256sum "$f" > "$f.sha256"; done
           ../.github/scripts/summary.sh ./*.exe ./*.pdb >> "$GITHUB_STEP_SUMMARY"
-      # Installs it silently, with nvhvc on PATH, then uninstalls it. The runner has no Windows App
-      # Runtime before this step, so Setup downloads and installs it.
+      # The runner has no Windows App Runtime before this step, so Setup downloads and installs it.
       - name: Check the installer
         run: |
           $setup = "nvhvc-$env:VERSION-windows-x64-setup.exe"
@@ -256,9 +248,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # The Flatpak, built in the GNOME SDK the manifest names. The bundle is the same file for the
-  # same commit: the build and the OSTree commit use the commit's time, and so does the bundle's
-  # own timestamp, which fix-bundle-time.py sets.
   build-flatpak:
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -339,8 +328,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Installs the bundle on a stock system, the way a user would, so the GNOME runtime comes from
-  # Flathub through the bundle's runtime repo.
+  # On a stock system, the GNOME runtime comes from Flathub through the bundle's runtime repo.
   check-flatpak:
     needs: build-flatpak
     runs-on: ubuntu-24.04
@@ -370,7 +358,6 @@ jobs:
           out=$(dbus-run-session -- flatpak run "$APP_ID" --version)
           echo "$out"
           [ "$out" = "nvhvc $VERSION" ]
-          # Every tool the pipeline runs is in the bundle.
           tools=$(dbus-run-session -- flatpak run "$APP_ID" tools)
           echo "$tools"
           [ "$(grep -cE 'found \(PATH\) +/app/bin/' <<< "$tools")" = 5 ]

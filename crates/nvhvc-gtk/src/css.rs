@@ -1,10 +1,6 @@
-//! The app stylesheet: drop zones, cards, pills, banners and the page-dot indicator.
-//!
-//! Colours come from libadwaita's named palette (`@accent_bg_color`, `@card_bg_color`,
-//! `@success_color`, `@warning_color`, …) so light/dark and system accent both apply.
+//! Colours come from libadwaita's named palette, so light and dark and the system accent all apply.
 
 pub const STYLE: &str = r#"
-/* ===== drop zone ===== */
 .dropzone {
   border: 2px dashed alpha(currentColor, .25);
   border-radius: 16px;
@@ -12,7 +8,7 @@ pub const STYLE: &str = r#"
   padding: 40px 24px 34px 24px;
   transition: all .15s ease;
 }
-/* Highlight only while a drag hovers the zone — not on plain mouse-over. */
+/* Not on plain mouse-over. */
 .dropzone:drop(active) {
   border-color: @accent_bg_color;
   background: alpha(@accent_bg_color, .08);
@@ -35,7 +31,6 @@ button.open-pill:hover {
   background: shade(@accent_bg_color, 0.92);
 }
 
-/* ===== cards & rows ===== */
 .file-icon {
   min-width: 40px;
   min-height: 40px;
@@ -57,7 +52,6 @@ button.open-pill:hover {
 }
 .value-accent { color: @accent_color; }
 
-/* ===== pills & badges ===== */
 .pill {
   border-radius: 999px;
   padding: 3px 10px;
@@ -75,7 +69,6 @@ button.open-pill:hover {
   color: @accent_color;
 }
 
-/* ===== banners ===== */
 .banner {
   border-radius: 11px;
   padding: 11px 14px;
@@ -89,7 +82,6 @@ button.open-pill:hover {
 }
 .banner.red   { background: alpha(@error_color, .14); color: @error_color; }
 
-/* ===== metadata row editor ===== */
 .editor-area {
   background: alpha(@accent_bg_color, .08);
   padding: 8px 16px 14px 16px;
@@ -100,7 +92,6 @@ button.open-pill:hover {
   color: alpha(currentColor, .6);
 }
 
-/* ===== page dots ===== */
 .dot {
   min-width: 7px;
   min-height: 7px;
@@ -117,13 +108,11 @@ button.open-pill:hover {
   border-bottom: 1px solid alpha(currentColor, .08);
 }
 
-/* ===== footer bar ===== */
 .footer-bar {
   padding: 13px 22px;
   border-top: 1px solid alpha(currentColor, .08);
 }
 
-/* ===== result ===== */
 .accent-circle {
   min-width: 68px;
   min-height: 68px;
@@ -132,7 +121,6 @@ button.open-pill:hover {
   color: @accent_bg_color;
 }
 
-/* ===== theme selector circles (app menu) ===== */
 button.theme-circle {
   min-width: 44px;
   min-height: 44px;
@@ -158,16 +146,14 @@ button.theme-circle.system {
 }
 button.menu-entry { padding: 8px 9px; }
 
-/* Disabled primary action keeps its accent tint (mockup style) instead of going grey. */
+/* Keeps its accent tint instead of going grey. */
 button.suggested-action:disabled {
   background: alpha(@accent_bg_color, .45);
   color: alpha(@accent_fg_color, .85);
 }
 
-/* ===== tool status dots =====
-   green = found on PATH · blue = custom user path · purple = well-known install dir · red = missing.
-   These are FIXED palette/semantic colours — never the accent (a custom-path dot must read blue
-   regardless of the chosen accent colour). */
+/* Green is on PATH, blue a custom path, purple the install folder and red missing. The colours are
+   fixed, because blue must not follow the accent. */
 .tool-dot {
   min-width: 9px;
   min-height: 9px;
@@ -178,14 +164,13 @@ button.suggested-action:disabled {
 .tool-dot.purple { background: @purple_3; }
 .tool-dot.red    { background: @error_color; }
 
-/* ===== processing spinner (large ring) ===== */
 .processing-spinner {
   min-width: 56px;
   min-height: 56px;
   color: @accent_bg_color;
 }
 
-/* The green checkmark shown in the spinner's place while the finished state is held. */
+/* Takes the spinner's place while the finished state is held. */
 .processing-done-circle {
   min-width: 56px;
   min-height: 56px;

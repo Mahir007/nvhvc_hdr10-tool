@@ -1,13 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Set a Flatpak bundle's creation time to its commit's time, so the same build gives the same file.
-
-`flatpak build-bundle` stores the time it ran. The bundle is one GVariant (an OSTree static delta
-superblock), and the commit inside it already has a fixed time from `build-export --timestamp`.
-Needs PyGObject.
-
-Usage: fix-bundle-time.py BUNDLE
-"""
+# `flatpak build-bundle` stores the time it ran, so the same build wouldn't give the same file. The
+# bundle is one GVariant (an OSTree static delta superblock), and the commit inside it already has a
+# fixed time from `build-export --timestamp`.
 
 import sys
 
@@ -24,7 +19,7 @@ COMMIT_TIMESTAMP = 5
 
 def main() -> int:
     if len(sys.argv) != 2:
-        print(__doc__.strip().splitlines()[-1], file=sys.stderr)
+        print("usage: fix-bundle-time.py BUNDLE", file=sys.stderr)
         return 1
     path = sys.argv[1]
     with open(path, "rb") as f:

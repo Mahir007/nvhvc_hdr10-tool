@@ -1,7 +1,3 @@
-//! Developer utility: inject a fixed HDR10 metadata set into a raw HEVC file.
-//!
-//! Usage: `cargo run -p nvhvc-core --example patch_file -- in.hevc out.hevc`
-
 use nvhvc_core::hevc::patch::{Hdr10Metadata, patch_stream};
 use nvhvc_core::hevc::sei::{ContentLightLevel, MasteringDisplay};
 use nvhvc_core::hevc::sps::VuiColorEdit;

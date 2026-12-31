@@ -1,7 +1,3 @@
-//! Developer utility: probe a source file's HDR10 metadata via ffprobe.
-//!
-//! Usage: `cargo run -p nvhvc-core --example probe -- path/to/source.mkv`
-
 use nvhvc_core::probe::probe_hdr10;
 use nvhvc_core::tools::{Overrides, Tool, Toolset};
 

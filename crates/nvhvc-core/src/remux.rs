@@ -1,12 +1,3 @@
-//! Remuxing the patched HEVC back into a container while preserving the encode's exact timing and
-//! carrying over its non-video tracks (audio, subtitles, chapters, attachments).
-//!
-//! Matroska output is a single mkvmerge call. MP4 output is an MP4Box assembly: mkvmerge first
-//! re-times the patched video into a Matroska intermediate (it is the only muxer that can
-//! re-apply a captured per-frame timecode file), then MP4Box imports that video plus the
-//! original's MP4-compatible tracks. ffmpeg never muxes MP4 here — it only extracts pieces
-//! (SRT subtitles, DTS cores, cover images) for MP4Box to import.
-
 use std::path::{Path, PathBuf};
 
 use crate::error::Result;
@@ -15,15 +6,8 @@ use crate::hevc::sei::{ContentLightLevel, MasteringDisplay};
 use crate::timing::VideoProps;
 use crate::tools::{self, Tool, path_arg};
 
-/// Muxes the patched HEVC into a Matroska file using mkvmerge.
-///
-/// The patched video gets its timing from `timestamps` (a v2 timecode file captured from the
-/// original) and the original video track's container properties from `video` — reproducing
-/// CFR/VFR exactly and keeping the output a carbon copy of the encode with the video swapped.
-/// The injected `hdr` metadata is also written into the Matroska `Colour` (+ `MasteringMetadata`)
-/// track element, so players that read HDR10 from the container rather than parsing the in-band
-/// stream still see it. Every non-video track from `original` (audio, subtitles, chapters,
-/// attachments) is carried over, so the result is complete and in sync.
+/// The HDR10 metadata also goes into the track's `Colour` element, for players that read it from
+/// the container instead of the stream.
 pub fn remux_mkv(
     mkvmerge: &Path,
     patched_hevc: &Path,
@@ -36,7 +20,6 @@ pub fn remux_mkv(
     let mut args: Vec<String> = vec![
         "-o".to_owned(),
         path_arg(out)?.to_owned(),
-        // Patched video track (track 0 of the raw stream), timed from the captured timecodes.
         "--timestamps".to_owned(),
         format!("0:{}", path_arg(timestamps)?),
     ];
@@ -63,18 +46,14 @@ pub fn remux_mkv(
     args.extend(mkv_colour_args(hdr));
     args.extend(mkv_colour_args(hdr));
     args.push(path_arg(patched_hevc)?.to_owned());
-    // Everything except video from the original encode.
     args.push("--no-video".to_owned());
     args.push(path_arg(original)?.to_owned());
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     tools::run(mkvmerge, Tool::Mkvmerge, &refs)
 }
 
-/// mkvmerge track-0 options that write the HDR10 signalling into the Matroska `Colour` element
-/// (plus its `MasteringMetadata` sub-element when a mastering display is present), so container-
-/// reading players trigger HDR10 without parsing the in-band stream. Primaries/transfer/matrix
-/// use the same H.273 codes as the VUI; chromaticity and white point are CIE 1931 coordinates
-/// (SEI value × 0.00002) and luminance is cd/m² (SEI value × 0.0001), the units mkvmerge wants.
+/// Primaries, transfer and matrix use the VUI's H.273 codes. mkvmerge wants chromaticity in CIE
+/// 1931 coordinates (SEI value × 0.00002) and luminance in cd/m² (SEI value × 0.0001).
 fn mkv_colour_args(hdr: &Hdr10Metadata) -> Vec<String> {
     let c = &hdr.color;
     let mut a = vec![
@@ -122,11 +101,8 @@ fn mkv_colour_args(hdr: &Hdr10Metadata) -> Vec<String> {
     a
 }
 
-/// Muxes only the patched video into a Matroska file, timed from `timestamps` — the
-/// intermediate step for MP4 output. mkvmerge is the only muxer that can re-apply a captured
-/// per-frame timecode file, so the video is retimed here first; MP4Box then assembles the
-/// final MP4 from it. Matroska's 1 ms timestamps read back exactly as written, so nothing is
-/// lost in the round-trip.
+/// For MP4 output, since only mkvmerge can re-apply a per-frame timecode file. Matroska's 1 ms
+/// timestamps read back exactly as written, so nothing is lost.
 pub fn remux_mkv_video_only(
     mkvmerge: &Path,
     patched_hevc: &Path,
@@ -147,43 +123,36 @@ pub fn remux_mkv_video_only(
     )
 }
 
-/// One `-add` item of the MP4Box assembly. The first item is always the patched video.
+/// The first item is always the patched video.
 #[derive(Debug, Clone)]
 pub struct Mp4Add {
     pub source: Mp4Source,
-    /// ISO 639 language applied via `:lang=`.
+    /// ISO 639.
     pub lang: Option<String>,
-    /// Track handler name applied via `:name=`.
     pub name: Option<String>,
-    /// `(start_ms, media_duration_ms)`: re-applies the track's original start offset via an
-    /// explicit edit list. MP4Box rebases every imported track to zero, and its own `:delay`
-    /// option quantizes through the 600-tick default movie timescale (up to ~1.7 ms off), so
-    /// the edit list is written manually at the exact millisecond.
+    /// `(start_ms, media_duration_ms)`. MP4Box moves every imported track to zero, and its `:delay`
+    /// rounds to the default 600-tick timescale (up to about 1.7 ms off), so the start offset is an
+    /// edit list.
     pub edit: Option<(f64, f64)>,
 }
 
-/// Where an [`Mp4Add`] item's media comes from.
 #[derive(Debug, Clone)]
 pub enum Mp4Source {
-    /// A standalone file: the retimed video MKV, an extracted `.srt` or `.dts`.
     File(PathBuf),
-    /// Track `num` (1-based; ffprobe stream index + 1) imported straight from a container.
-    Track { file: PathBuf, num: u64 },
+    /// 1-based, so ffprobe's stream index + 1.
+    Track {
+        file: PathBuf,
+        num: u64,
+    },
 }
 
-/// Assembles the final `.mp4` with MP4Box from the prepared `items` (video first), plus the
-/// original's chapters (when the caller extracted them to an OGM file) and, optionally,
-/// container-level HDR10 boxes (when the caller wrote a GPAC HDR descriptor via
-/// [`write_hdr_xml`]).
+/// A timescale of 1000 makes the edit lists exact to the millisecond. MP4Box writes `hvc1` sample
+/// entries by default, which Apple players need, and keeps the in-band SEI.
 ///
-/// The movie timescale is forced to 1000 so the hand-written edit lists are millisecond-exact.
-/// MP4Box writes `hvc1` sample entries by default (what Apple players require), keeps the
-/// in-band HDR10 SEI, and converts SRT to native tx3g. Chapters are written in both flavours —
-/// `chpl` (`-chap`, what ffmpeg/VLC read) and a QT chapter track (`-chapqt`, what Apple
-/// players read); an explicit chapter file also supersedes the stray chapter track GPAC's
-/// Matroska demux would otherwise emit alongside direct audio imports. `-hdr` stamps the
-/// `mdcv`/`clli` sample-entry boxes during this write (the option is a no-op unless the file
-/// is being rewritten, which `-new` always does).
+/// Chapters are written twice: `-chap` (chpl) for ffmpeg and VLC, and `-chapqt` for Apple players.
+/// An explicit chapter file also replaces the stray chapter track GPAC's Matroska demuxer adds next
+/// to direct audio imports. `-hdr` does nothing unless the file is being written, which `-new`
+/// always does.
 pub fn remux_mp4box(
     mp4box: &Path,
     items: &[Mp4Add],
@@ -196,8 +165,8 @@ pub fn remux_mp4box(
     for (i, item) in items.iter().enumerate() {
         args.push("-add".to_owned());
         args.push(format_add(item)?);
-        // Tracks are numbered 1.. in -add order. Sub-millisecond starts round away — the
-        // whole pipeline is ms-quantized by the Matroska intermediate anyway.
+        // Tracks are numbered from 1 in `-add` order. A start under 1 ms rounds away, and the
+        // Matroska intermediate is in whole milliseconds anyway.
         if let Some((start_ms, media_dur_ms)) = item.edit
             && start_ms >= 1.0
             && media_dur_ms > 0.0
@@ -230,18 +199,15 @@ pub fn remux_mp4box(
     tools::run(mp4box, Tool::Mp4box, &refs)
 }
 
-/// Writes a GPAC `-hdr` XML descriptor for the HDR10 static metadata to `out`, so MP4Box can
-/// stamp container-level `mdcv` (mastering display) and, when present, `clli` (content light
-/// level) sample-entry boxes. Apple players and some tools read HDR10 from these boxes rather
-/// than the in-band SEI. The integer units match the SEI exactly (chromaticity in 0.00002,
-/// luminance in 0.0001 cd/m²), so the values pass straight through.
+/// For MP4Box's `-hdr`. Apple players read HDR10 from the `mdcv` and `clli` boxes rather than the
+/// SEI. The units are the SEI's.
 pub fn write_hdr_xml(
     md: &MasteringDisplay,
     cll: Option<&ContentLightLevel>,
     out: &Path,
 ) -> Result<()> {
-    // GPAC's -hdr parser wants <HDR><Track>… with lowercase <mdcv>/<clli> boxes; the display
-    // primaries are in green, blue, red order (index 0..2) — the same order as the SEI.
+    // GPAC's parser wants `<HDR><Track>` with lowercase `<mdcv>` and `<clli>`. The primaries are in
+    // the SEI's order: green, blue, red.
     let mut xml = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<HDR>\n <Track>\n");
     xml.push_str(&format!(
         "  <mdcv display_primaries_0_x=\"{}\" display_primaries_0_y=\"{}\" \
@@ -271,17 +237,14 @@ pub fn write_hdr_xml(
     Ok(())
 }
 
-/// Tags `file` with `image` as its cover art (iTunes-style `covr`), in place.
 pub fn mp4box_set_cover(mp4box: &Path, file: &Path, image: &Path) -> Result<()> {
     let tag = format!("cover={}", path_arg(image)?);
     tools::run(mp4box, Tool::Mp4box, &["-itags", &tag, path_arg(file)?])
 }
 
-/// Writes each named track's title into its `udta` `name` box (what players and ffprobe read
-/// as the track name — the import-time `:name=` only sets the invisible handler name), in
-/// place. `track_ids` are the finished file's real track IDs aligned with `items` — GPAC's
-/// ID assignment is NOT the `-add` order (the first text import can get ID 65535), so the
-/// caller reads them back from the output.
+/// Players and ffprobe read a track's name from its `udta` `name` box. The import-time `:name=`
+/// only sets the handler name. `track_ids` have to be read back from the finished file: GPAC
+/// doesn't number tracks in `-add` order, and the first text import can get ID 65535.
 pub fn mp4box_set_track_names(
     mp4box: &Path,
     file: &Path,
@@ -290,9 +253,8 @@ pub fn mp4box_set_track_names(
 ) -> Result<()> {
     let mut args: Vec<String> = Vec::new();
     for (item, id) in items.iter().zip(track_ids) {
-        // GPAC stamps its importer spec + version as the handler name ("mkv:lang=eng@GPAC…")
-        // on every imported track, and tools like MediaInfo surface that as a bogus track
-        // Title. Blank it on every track; a real title lives in the udta name below.
+        // GPAC puts its import options and version in every track's handler name
+        // ("mkv:lang=eng@GPAC…"), and MediaInfo shows that as the title.
         args.push("-name".to_owned());
         args.push(format!("{id}="));
         if let Some(name) = &item.name {
@@ -308,9 +270,8 @@ pub fn mp4box_set_track_names(
     tools::run(mp4box, Tool::Mp4box, &refs)
 }
 
-/// Dumps `input`'s chapters to an OGM chapter file for re-import via `-chap`. Best-effort:
-/// returns whether a non-empty chapter file appeared (MP4/MOV inputs don't auto-carry
-/// chapters the way Matroska imports do).
+/// MP4 and MOV inputs don't bring their chapters along the way Matroska imports do. Returns whether
+/// there were any.
 pub fn mp4box_dump_chapters(mp4box: &Path, input: &Path, out_txt: &Path) -> bool {
     let (Ok(input), Ok(out)) = (path_arg(input), path_arg(out_txt)) else {
         return false;
@@ -325,7 +286,7 @@ pub fn mp4box_dump_chapters(mp4box: &Path, input: &Path, out_txt: &Path) -> bool
         .unwrap_or(false)
 }
 
-/// Renders one `-add` argument: `path[#N][:lang=L][:name=S]`.
+/// `path[#N][:lang=L][:name=S]`
 fn format_add(item: &Mp4Add) -> Result<String> {
     let mut arg = match &item.source {
         Mp4Source::File(p) => path_arg(p)?.to_owned(),
@@ -351,7 +312,7 @@ fn sanitize_opt(s: &str) -> String {
         .collect()
 }
 
-/// Milliseconds as a trimmed seconds string for `-edits` ("1084 → "1.084", 500 → "0.5").
+/// Trimmed seconds: 1084 is "1.084", 500 is "0.5".
 fn fmt_seconds(ms: f64) -> String {
     let s = format!("{:.3}", ms / 1000.0);
     s.trim_end_matches('0').trim_end_matches('.').to_owned()
@@ -446,8 +407,6 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("nvhvc-hdr-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        // Mastering display only: GPAC's green/blue/red primary indices map straight through,
-        // and no <clli> element is emitted.
         let p = dir.join("md.xml");
         write_hdr_xml(&md, None, &p).unwrap();
         let xml = std::fs::read_to_string(&p).unwrap();
@@ -459,7 +418,6 @@ mod tests {
         assert!(xml.contains("min_display_mastering_luminance=\"50\""));
         assert!(!xml.contains("<clli"));
 
-        // With content light level, the <clli> box is added.
         let p2 = dir.join("both.xml");
         write_hdr_xml(
             &md,

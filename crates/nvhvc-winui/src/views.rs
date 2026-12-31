@@ -1,10 +1,3 @@
-//! Fluent views: title bar, breadcrumb, the three wizard stages, and the overlays (app menu,
-//! Preferences, overwrite confirmation, About).
-//!
-//! Layout and styling follow the design mockup ("HDR10 Patcher (WinUI 3)"): Mica window,
-//! card sections on `CardBackground`/`CardStroke`, accent primary buttons, `InfoBar` banners,
-//! and a centred 560px content column per stage.
-
 use windows_reactor::*;
 
 use nvhvc_core::config::Settings;
@@ -20,13 +13,11 @@ type Cx = ViewContext<Patcher>;
 
 // Segoe Fluent Icons glyphs.
 const GLYPH_CHECK: &str = "\u{E73E}";
-/// "Sparkle": the double-sparkle mark (result hero; GLYPH_SPARKLE below is the single star on
-/// the Patch button). E78D renders as a broken box on this font revision.
+/// "Sparkle". E78D shows as a broken box in this version of the font.
 const GLYPH_SPARKLES: &str = "\u{F4A5}";
 const GLYPH_CHEVRON: &str = "\u{E76C}";
 const GLYPH_MORE: &str = "\u{E712}";
-/// Film-strip ("MyMovies"): the video-clip glyph used everywhere a source/encode is shown,
-/// mirroring GTK's `video-reel-symbolic` (E714 is a camera, not a clip).
+/// "MyMovies". E714 is a camera.
 const GLYPH_FILM: &str = "\u{E8B2}";
 const GLYPH_UPLOAD: &str = "\u{E898}";
 const GLYPH_COLOR: &str = "\u{E790}";
@@ -36,9 +27,6 @@ const GLYPH_ARROW_R: &str = "\u{E72A}";
 const GLYPH_SPARKLE: &str = "\u{E735}";
 const GLYPH_FOLDER_OPEN: &str = "\u{E838}";
 
-// ===================== Building blocks =====================
-
-/// Text that wraps, like every TextBlock the app has had (button captions don't).
 fn text(s: impl Into<String>, size: f64) -> TextBlock {
     TextBlock::new()
         .text(s)
@@ -58,8 +46,8 @@ fn caption(s: impl Into<String>) -> TextBlock {
     text(s, 12.0)
 }
 
-/// A glyph inside a Button, which supplies its colour. FontIcon renders at a fixed 20px, so a
-/// Viewbox scales it.
+/// FontIcon renders at a fixed 20px, so a Viewbox scales it. The Button around it supplies the
+/// colour.
 fn icon(g: &str, size: f64) -> View {
     Viewbox::new()
         .width(size)
@@ -68,13 +56,11 @@ fn icon(g: &str, size: f64) -> View {
         .slot(ViewboxSlot::Child, FontIcon::new().glyph(g))
 }
 
-/// The stock Button padding (11,5,11,6 plus the 1px border), negated: a content margin that lets
-/// a narrow button centre its icon, or a margin that gives a button its content's footprint.
+/// The stock Button padding (11,5,11,6 and the 1px border), negated.
 fn unpad() -> Thickness {
     Thickness::new(-11.0, -5.0, -11.0, -6.0)
 }
 
-/// A key that changes whenever `overrides` do.
 fn style_key(overrides: &ResourceOverrides) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::hash::DefaultHasher::new();
@@ -82,23 +68,17 @@ fn style_key(overrides: &ResourceOverrides) -> u64 {
     hasher.finish()
 }
 
-/// Recreates `button` whenever its `overrides` change.
-///
-/// WinUI reads a Button's lightweight-styling resources when the button is created and again
-/// only on a theme change. Changing them on a live button leaves it in its old colours, so a
-/// button whose overrides follow app state (menu open, selected theme, palette) is keyed on
-/// them. The new button doesn't show hover until the pointer next moves, and doesn't inherit
-/// keyboard focus: see [`Patcher::refocus`].
+/// WinUI reads a Button's lightweight-styling resources when the button is created and again only
+/// on a theme change, so changing them on a live button leaves it in its old colours. Keying the
+/// button on them recreates it. The new button doesn't show hover until the pointer next moves, and
+/// doesn't inherit keyboard focus: see [`Patcher::refocus`].
 fn restyled(overrides: &ResourceOverrides, button: impl Into<View>) -> View {
     Grid::new().keyed_children([KeyedView::new(style_key(overrides), button)])
 }
 
-/// A standalone glyph in `color`, centred in its slot.
-///
 /// FontIcon has no foreground and TextBlock no font family, so the colour comes from a disabled
-/// text-link Button: its template paints the content with the overridable
-/// `HyperlinkButtonForegroundDisabled` resource. The negative margin cancels the button's
-/// padding so the glyph keeps its own layout box.
+/// text-link Button, whose template paints the content with `HyperlinkButtonForegroundDisabled`.
+/// The negative margin cancels the button's padding.
 fn glyph(g: &str, size: f64, color: Color) -> View {
     let overrides = ResourceOverrides::new().set("HyperlinkButtonForegroundDisabled", color);
     restyled(
@@ -114,7 +94,6 @@ fn glyph(g: &str, size: f64, color: Color) -> View {
     )
 }
 
-/// A Button's content as the stock icon + label pair.
 fn icon_label(symbol: Symbol, label: &str) -> View {
     StackPanel::new()
         .orientation(Orientation::Horizontal)
@@ -125,8 +104,8 @@ fn icon_label(symbol: Symbol, label: &str) -> View {
         ))
 }
 
-/// `s` in Unicode monospace letters. TextBlock has no font family, so this stands in for a
-/// monospace font in the inline-code chip; pair it with an automation name holding `s`.
+/// TextBlock has no font family, so this uses Unicode's monospace letters. Pair it with an
+/// automation name holding `s`.
 fn monospace(s: &str) -> String {
     s.chars()
         .map(|c| {
@@ -141,8 +120,6 @@ fn monospace(s: &str) -> String {
         .collect()
 }
 
-/// Lightweight-styling resources for a Subtle button with its own fill per state and a
-/// foreground that dims while pressed.
 fn subtle_states(
     rest: Color,
     hover: Color,
@@ -150,7 +127,7 @@ fn subtle_states(
     fg: Color,
     pressed_fg: f64,
 ) -> ResourceOverrides {
-    // The border brushes match the fills: Subtle buttons paint their 1px border separately.
+    // Subtle buttons paint their 1px border separately, so it matches the fill.
     ResourceOverrides::new()
         .set("SubtleButtonBackground", rest)
         .set("SubtleButtonBorderBrush", rest)
@@ -163,7 +140,6 @@ fn subtle_states(
         .set("SubtleButtonForegroundPressed", faded(fg, pressed_fg))
 }
 
-/// A Fluent card: 8px corners, hairline stroke, card fill.
 fn card() -> Border {
     Border::new()
         .corner_radius(8.0)
@@ -172,29 +148,24 @@ fn card() -> Border {
         .background(ThemeBrush::CardBackground)
 }
 
-/// A 1px horizontal divider between card rows.
 fn divider(pal: &Palette) -> View {
     Border::new().height(1.0).background(pal.divider).into()
 }
 
-/// A bold section heading above a card.
 fn section(title: &str) -> View {
     body_strong(title)
         .margin(Thickness::new(2.0, 22.0, 2.0, 9.0))
         .into()
 }
 
-/// Places `view` in a grid row.
 fn in_row(row: i32, view: impl Into<View>) -> View {
     Border::new().grid_row(row).content(view)
 }
 
-/// Places `view` in a grid column.
 fn in_column(column: i32, view: impl Into<View>) -> View {
     Border::new().grid_column(column).content(view)
 }
 
-/// The rounded icon block at the left of a file card.
 fn icon_block(g: &str, pal: &Palette, size: f64) -> View {
     Border::new()
         .corner_radius(5.0)
@@ -204,13 +175,12 @@ fn icon_block(g: &str, pal: &Palette, size: f64) -> View {
         .content(glyph(g, size / 2.0, pal.accent_text))
 }
 
-/// The scrollable, centred 560px content column of a stage.
 fn page(children: Vec<KeyedView>) -> View {
     ScrollViewer::new().content(
         StackPanel::new()
             .max_width(560.0)
-            // Center (not Stretch): with Stretch the column sits relative to the viewport the
-            // scrollbar reservation leaves, drifting right of true window centre.
+            // With Stretch, the column sits relative to the viewport the scrollbar leaves, right of
+            // the window's centre.
             .horizontal_alignment(HorizontalAlignment::Center)
             .width(560.0)
             .margin(Thickness::new(30.0, 26.0, 30.0, 26.0))
@@ -218,7 +188,6 @@ fn page(children: Vec<KeyedView>) -> View {
     )
 }
 
-/// An always-open, non-closable InfoBar banner.
 fn banner(
     title: impl Into<String>,
     message: impl Into<String>,
@@ -238,8 +207,6 @@ fn banner(
 fn top(px: f64) -> Thickness {
     Thickness::new(0.0, px, 0.0, 0.0)
 }
-
-// ===================== Window =====================
 
 pub fn root(p: &Patcher, cx: &mut Cx) -> View {
     cx.window_title("HDR10 Patcher");
@@ -283,8 +250,8 @@ pub fn root(p: &Patcher, cx: &mut Cx) -> View {
         _ => stage_source(p, cx),
     };
 
-    // Stage content and footer are keyed per stage so switching stages swaps the whole subtree
-    // (fresh scroll position) instead of morphing one stage's controls into the next's.
+    // Keyed per stage, so a switch replaces the whole subtree and starts at the top instead of
+    // turning one stage's controls into the next's.
     let stage_key = match (shown, processing) {
         (Stage::Encode, true) => "processing",
         (Stage::Source, _) => "source",
@@ -306,10 +273,10 @@ pub fn root(p: &Patcher, cx: &mut Cx) -> View {
             KeyedView::new(format!("footer-{stage_key}"), in_row(3, footer)),
         ]);
 
-    // Overlay layers stack in the same grid cell; later children draw on top.
+    // Later children draw on top.
     let mut layers = vec![
         KeyedView::new("app", main),
-        // Over the breadcrumb row, in the client area: see `menu_button`.
+        // Over the breadcrumb row instead of in the title bar: see `menu_button`.
         menu_button(p, cx),
     ];
     if p.prefs_open {
@@ -330,7 +297,6 @@ pub fn root(p: &Patcher, cx: &mut Cx) -> View {
     Grid::new().keyed_children(layers)
 }
 
-/// The window title bar: app title and back button.
 fn title_bar(cx: &Cx, shown: Stage, processing: bool) -> View {
     TitleBar::new()
         .title("HDR10 Patcher")
@@ -341,11 +307,10 @@ fn title_bar(cx: &Cx, shown: Stage, processing: bool) -> View {
         .into()
 }
 
-/// The "…" app-menu toggle, over the right end of the breadcrumb row. It sits in the client
-/// area rather than the title bar, where the strip's non-client input handling made every
-/// custom control drag the window. Fill ladder per the design: hover (brightest) > open
-/// (persistent, between) > pressed (dimmest, glyph dimmed). The open fill is the button's
-/// resting colour, so the button is keyed on its colours like [`restyled`] ones.
+/// In the client area, because the title bar's non-client input handling made every custom control
+/// there drag the window. The fill is brightest on hover, dimmer while the menu is open and dimmest
+/// when pressed. The open fill is the button's resting colour, so it's keyed on its colours like
+/// the [`restyled`] ones.
 fn menu_button(p: &Patcher, cx: &Cx) -> KeyedView {
     let rest = if p.menu_open {
         grey(26)
@@ -357,16 +322,15 @@ fn menu_button(p: &Patcher, cx: &Cx) -> KeyedView {
     let button = Button::new()
         .style(ButtonStyle::Subtle)
         .element_ref(&p.menu_ref)
-        // Corners stay at the stock 4px: a CornerRadius resource override (for the 5px the
-        // custom control had) brings WinUI down a few seconds after it's applied.
+        // The corners stay at the stock 4px, because a CornerRadius resource override brings WinUI
+        // down a few seconds after it's applied.
         .resource_overrides(overrides)
         .width(40.0)
         .height(32.0)
         .horizontal_alignment(HorizontalAlignment::Right)
         .vertical_alignment(VerticalAlignment::Top)
-        // Vertically centred on the breadcrumb row: the title bar is 32px and the row ~48px
-        // (16+20+12), so a 32px button starts at 40. Right margin matches the menu panel's so
-        // their edges align.
+        // Centred on the breadcrumb row: the title bar is 32px and the row about 48px (16+20+12),
+        // so a 32px button starts at 40. The right margin matches the menu panel's.
         .margin(Thickness::new(0.0, 40.0, 12.0, 0.0))
         .automation_name("App menu")
         .on_click(cx.message(Message::ToggleMenu))
@@ -374,7 +338,6 @@ fn menu_button(p: &Patcher, cx: &Cx) -> KeyedView {
     KeyedView::new(key, button)
 }
 
-/// The "Source › Encode › Result" step indicator under the title bar.
 fn breadcrumb(pal: &Palette, shown: Stage) -> View {
     let index = |s: Stage| match s {
         Stage::Source => 0,
@@ -407,7 +370,7 @@ fn breadcrumb(pal: &Palette, shown: Stage) -> View {
     Border::new()
         .border_thickness(Thickness::new(0.0, 0.0, 0.0, 1.0))
         .border_brush(pal.divider)
-        // Roomier than the mockup's 12px top: the row also hosts the 32px "…" menu button.
+        // Room for the 32px menu button in this row.
         .padding(Thickness::new(24.0, 16.0, 24.0, 12.0))
         .content(
             StackPanel::new()
@@ -424,7 +387,6 @@ fn breadcrumb(pal: &Palette, shown: Stage) -> View {
         )
 }
 
-/// The footer command bar: hint text on the left, primary action on the right.
 fn footer(pal: &Palette, hint: &str, action: Option<View>) -> View {
     let mut cells = vec![KeyedView::new(
         "hint",
@@ -448,8 +410,7 @@ fn footer(pal: &Palette, hint: &str, action: Option<View>) -> View {
         )
 }
 
-/// A primary action button: accent fill, a glyph before or after the label ("Continue →"),
-/// 22px × 9px padding. Disabled keeps the accent fill at 40% opacity rather than Fluent's grey.
+/// Disabled keeps the accent fill at 40% opacity instead of Fluent's grey.
 #[allow(clippy::too_many_arguments)]
 fn accent_action(
     pal: &Palette,
@@ -493,10 +454,6 @@ fn accent_action(
     )
 }
 
-// ===================== Drop zone =====================
-
-/// A large "drop a file here or browse" zone with a native-picker button. While a file is
-/// dragged over it, the zone tints accent.
 fn drop_zone(
     p: &Patcher,
     cx: &Cx,
@@ -506,8 +463,8 @@ fn drop_zone(
     caption_text: &str,
 ) -> View {
     let pal = &p.palette;
-    // TextBlock has no TextAlignment, so a wrapped caption would left-align its second line.
-    // The strings are fixed two-sentence copy: render each sentence as its own centred line.
+    // TextBlock has no TextAlignment, so a wrapped caption's second line would be left-aligned.
+    // Each sentence gets its own centred line instead.
     let lines: Vec<String> = match caption_text.split_once(". ") {
         Some((a, b)) => vec![format!("{a}."), b.to_owned()],
         None => vec![caption_text.to_owned()],
@@ -581,8 +538,6 @@ fn drop_zone(
         }))
         .content(inner)
 }
-
-// ===================== Stage 1: Source =====================
 
 fn stage_source(p: &Patcher, cx: &Cx) -> (View, View) {
     let pal = &p.palette;
@@ -662,7 +617,6 @@ fn stage_source(p: &Patcher, cx: &Cx) -> (View, View) {
         let effective = p.overrides.unwrap_or(detected);
         let any_override = effective != detected;
 
-        // "HDR10 metadata" header with "Reset all" while anything is overridden.
         let mut head = vec![KeyedView::new(
             "title",
             body_strong("HDR10 metadata")
@@ -688,7 +642,6 @@ fn stage_source(p: &Patcher, cx: &Cx) -> (View, View) {
                 .keyed_children(head),
         ));
 
-        // The five editable metadata rows.
         let mut rows = Vec::new();
         for row in 0..META_ROWS.len() {
             if row > 0 {
@@ -741,7 +694,6 @@ fn stage_source(p: &Patcher, cx: &Cx) -> (View, View) {
     (page(children), footer(pal, "", Some(action)))
 }
 
-/// A file (or output) card row: icon block, title + detail, optional badge, trailing button.
 fn file_card(
     icon: View,
     title_text: &str,
@@ -785,7 +737,6 @@ fn file_card(
     )
 }
 
-/// A small tinted pill badge ("No HDR10", "Edited").
 fn pill(label: &str, bg: Color, fg: impl Into<Brush>) -> View {
     Border::new()
         .corner_radius(4.0)
@@ -799,7 +750,6 @@ fn pill(label: &str, bg: Color, fg: impl Into<Brush>) -> View {
         )
 }
 
-/// A narrow icon-only button (metadata pencils, the result screen's play button).
 fn icon_button(symbol: Symbol, name: &str, width: f64, height: f64, message: Callback<()>) -> View {
     Button::new()
         .width(width)
@@ -810,7 +760,6 @@ fn icon_button(symbol: Symbol, name: &str, width: f64, height: f64, message: Cal
         .content(SymbolIcon::new().symbol(symbol).margin(unpad()))
 }
 
-/// One metadata row: label · (Edited) · value · edit button, plus the expanded editor.
 fn meta_row(
     p: &Patcher,
     cx: &Cx,
@@ -885,7 +834,6 @@ fn meta_row(
     StackPanel::new().keyed_children(parts)
 }
 
-/// The expanded "Raw HEVC values" editor under a metadata row.
 fn meta_editor(p: &Patcher, cx: &Cx, row: usize, edit: &EditState, overridden: bool) -> View {
     let pal = &p.palette;
     let d = edit.draft;
@@ -912,7 +860,7 @@ fn meta_editor(p: &Patcher, cx: &Cx, row: usize, edit: &EditState, overridden: b
             .on_selection_changed(cx.callback(move |i: Option<usize>| {
                 Message::DraftCode(apply, i.and_then(|i| opts.get(i).copied()))
             }))
-            // Fill the Star column: auto-sized combos render as uneven widths.
+            // Auto-sized combos come out in uneven widths.
             .horizontal_alignment(HorizontalAlignment::Stretch)
             .grid_column(column)
             .slot(ComboBoxSlot::Header, header)
@@ -949,7 +897,7 @@ fn meta_editor(p: &Patcher, cx: &Cx, row: usize, edit: &EditState, overridden: b
                     |d, v| d.matrix = v,
                 ),
             )),
-        // Full width, matching the GTK editor.
+        // Full width, as in the GTK editor.
         1 => ComboBox::new()
             .items_source(["0 · Limited (TV)", "1 · Full (PC)"])
             .selected_index(usize::from(d.full_range))
@@ -1013,7 +961,6 @@ fn meta_editor(p: &Patcher, cx: &Cx, row: usize, edit: &EditState, overridden: b
             )),
     };
 
-    // Reset-to-detected · Cancel · Apply.
     let mut buttons = Vec::new();
     if overridden {
         buttons.push(KeyedView::new(
@@ -1042,7 +989,6 @@ fn meta_editor(p: &Patcher, cx: &Cx, row: usize, edit: &EditState, overridden: b
             .content("Apply"),
     ));
 
-    // Accent-soft, like the mockup's tinted editing panel.
     Border::new()
         .background(pal.attention_bg)
         .padding(Thickness::new(16.0, 8.0, 16.0, 14.0))
@@ -1061,13 +1007,10 @@ fn meta_editor(p: &Patcher, cx: &Cx, row: usize, edit: &EditState, overridden: b
         )
 }
 
-// ===================== Stage 2: Encode =====================
-
 fn stage_encode(p: &Patcher, cx: &Cx) -> (View, View) {
     let pal = &p.palette;
     let mut children = Vec::new();
 
-    // "Copying from …" banner.
     let copying = p
         .effective_metadata()
         .map(|m| colour_summary(&m))
@@ -1116,8 +1059,7 @@ fn stage_encode(p: &Patcher, cx: &Cx) -> (View, View) {
     children.push(KeyedView::new(
         "enc-card",
         file_card(
-            // An accent-tinted video-clip icon here (not the mockup's amber warning): the
-            // "No HDR10" badge already carries the caution.
+            // The "No HDR10" badge already carries the warning, so the icon doesn't.
             icon_block(GLYPH_FILM, pal, 40.0),
             &file_name(&p.encode),
             &file_detail(&p.encode, enc_probe),
@@ -1129,8 +1071,6 @@ fn stage_encode(p: &Patcher, cx: &Cx) -> (View, View) {
         ),
     ));
 
-    // Output card. The shown (and patched) path derives its extension from the container
-    // selection at render time; the stored path's own extension is never used directly.
     children.push(KeyedView::new("out-header", section("Output")));
     let out_display = effective_output(&p.output, p.container);
     children.push(KeyedView::new(
@@ -1162,8 +1102,7 @@ fn stage_encode(p: &Patcher, cx: &Cx) -> (View, View) {
         ),
     ));
 
-    // A missing external tool blocks the run: say so here, before the user reaches the
-    // (disabled) Patch button, instead of failing mid-run.
+    // Said here, before the user reaches the disabled Patch button.
     let missing = p.missing_tools();
     if !missing.is_empty() {
         let body = missing
@@ -1199,7 +1138,6 @@ fn stage_encode(p: &Patcher, cx: &Cx) -> (View, View) {
         ),
     ));
 
-    // Run error from a previous attempt.
     if let Run::Failed(e) = &p.run {
         children.push(KeyedView::new(
             "run-error",
@@ -1219,9 +1157,7 @@ fn stage_encode(p: &Patcher, cx: &Cx) -> (View, View) {
     (page(children), footer(pal, "", Some(action)))
 }
 
-/// The centred processing view (spinner, stage label, progress bar). At the Done stage the
-/// spinner gives way to a green checkmark, held briefly (the worker sleeps before delivering
-/// the result) so completion registers.
+/// The worker holds the Done stage for a moment before it sends the result.
 fn processing_view(pal: &Palette, stage: usize) -> View {
     let idx = stage.min(5);
     let label = [
@@ -1234,7 +1170,7 @@ fn processing_view(pal: &Palette, stage: usize) -> View {
     ][idx];
     let pct = (idx as f64 / 5.0 * 100.0).round();
     let indicator: View = if idx == 5 {
-        // Same footprint as the ring: a green circle with a check, like the result hero.
+        // The same size as the ring.
         Border::new()
             .corner_radius(28.0)
             .background(pal.success_bg)
@@ -1268,7 +1204,7 @@ fn processing_view(pal: &Palette, stage: usize) -> View {
                 .width(320.0)
                 .margin(top(22.0))
                 .children((
-                    // Explicit thickness: the stock bar renders a couple of pixels thin.
+                    // The stock bar is a couple of pixels thin.
                     ProgressBar::new()
                         .minimum(0.0)
                         .maximum(5.0)
@@ -1288,15 +1224,11 @@ fn processing_view(pal: &Palette, stage: usize) -> View {
         ))
 }
 
-// ===================== Stage 3: Result =====================
-
 fn stage_result(p: &Patcher, cx: &Cx, summary: &RunSummary) -> (View, View) {
     let pal = &p.palette;
     let mut children = Vec::new();
 
-    // Success header. Sparkles on the accent tint: the green checkmark belongs to the
-    // processing view's completion hold, so the result hero celebrates instead of
-    // re-confirming.
+    // The green check is on the processing view, so this has sparkles.
     children.push(KeyedView::new(
         "res-hero",
         StackPanel::new()
@@ -1314,8 +1246,8 @@ fn stage_result(p: &Patcher, cx: &Cx, summary: &RunSummary) -> (View, View) {
                     .font_weight(FontWeight::SEMI_BOLD)
                     .horizontal_alignment(HorizontalAlignment::Center)
                     .margin(top(14.0)),
-                // Two manually centred lines: TextBlock has no TextAlignment, so a wrapped
-                // block would left-align its second line.
+                // Two centred lines, because TextBlock has no TextAlignment and a wrapped block
+                // would left-align the second.
                 text(
                     "Your encode now carries the source's HDR10 signalling,",
                     13.0,
@@ -1328,7 +1260,6 @@ fn stage_result(p: &Patcher, cx: &Cx, summary: &RunSummary) -> (View, View) {
             )),
     ));
 
-    // Output file card with a Play button.
     let out = &summary.output;
     let size = std::fs::metadata(out).map(|m| m.len()).unwrap_or(0);
     let detail = format!(
@@ -1359,7 +1290,6 @@ fn stage_result(p: &Patcher, cx: &Cx, summary: &RunSummary) -> (View, View) {
         ),
     ));
 
-    // Summary card.
     children.push(KeyedView::new("sum-header", section("Summary")));
     let mut rows = Vec::new();
     let mut push_row = |g: &str, g_color: Color, label: &str, value: String| {
@@ -1430,7 +1360,7 @@ fn stage_result(p: &Patcher, cx: &Cx, summary: &RunSummary) -> (View, View) {
         card().content(StackPanel::new().keyed_children(rows)),
     ));
 
-    // MP4 output can't hold every track type; list what was left behind (mirrors GTK).
+    // MP4 can't hold every track type.
     if !summary.dropped_tracks.is_empty() {
         children.push(KeyedView::new(
             "res-dropped",
@@ -1446,7 +1376,6 @@ fn stage_result(p: &Patcher, cx: &Cx, summary: &RunSummary) -> (View, View) {
         ));
     }
 
-    // Footer: Patch another (left) · Open output folder (accent).
     let bar = Border::new()
         .padding(Thickness::new(22.0, 16.0, 22.0, 16.0))
         .border_thickness(Thickness::new(0.0, 1.0, 0.0, 0.0))
@@ -1481,9 +1410,6 @@ fn stage_result(p: &Patcher, cx: &Cx, summary: &RunSummary) -> (View, View) {
     (page(children), bar)
 }
 
-// ===================== Preferences overlay =====================
-
-/// The Preferences dialog, a smoke-layer overlay on top of the app.
 fn prefs_overlay(p: &Patcher, cx: &Cx) -> View {
     let pal = &p.palette;
     let toolset = Toolset::discover(&Settings::load().tool_overrides);
@@ -1557,8 +1483,7 @@ fn prefs_overlay(p: &Patcher, cx: &Cx) -> View {
         .content(dialog)
 }
 
-/// "Default output container": persisted on change; per-file switching happens in the Save as
-/// dialog instead. While MP4Box is missing the combo is greyed out and the hint says why.
+/// Saved on change. A file's container can still change in the Save as dialog.
 fn container_pref_row(pal: &Palette, cx: &Cx, toolset: &Toolset) -> View {
     let current = Container::from_setting(Settings::load().default_container.as_deref());
     let selected = Container::ALL
@@ -1570,8 +1495,8 @@ fn container_pref_row(pal: &Palette, cx: &Cx, toolset: &Toolset) -> View {
             .foreground(pal.text_secondary)
             .vertical_alignment(VerticalAlignment::Center)
     };
-    // The hint is a few pixels wider than the text column beside the widest combo entry. It
-    // spans both columns so that the excess runs into the column gap instead of being clipped.
+    // The hint is a few pixels wider than the text column beside the widest entry, so it spans both
+    // columns and runs into the gap instead of being clipped.
     let hint: View = match container_pref_note(toolset, current) {
         Some(needs) => note(needs)
             .horizontal_alignment(HorizontalAlignment::Left)
@@ -1579,8 +1504,7 @@ fn container_pref_row(pal: &Palette, cx: &Cx, toolset: &Toolset) -> View {
             .grid_column_span(2)
             .grid_row(1)
             .into(),
-        // "Save as" is set off like inline code (mono chip), mirroring the GTK subtitle's
-        // monospace run.
+        // Set off as inline code, as in the GTK subtitle.
         None => StackPanel::new()
             .orientation(Orientation::Horizontal)
             .spacing(4.0)
@@ -1629,7 +1553,6 @@ fn container_pref_row(pal: &Palette, cx: &Cx, toolset: &Toolset) -> View {
         )
 }
 
-/// A Preferences row: title, detail line and an Edit button that opens `editor`.
 fn pref_row(pal: &Palette, cx: &Cx, title: &str, detail: String, editor: PrefEditor) -> View {
     Border::new()
         .padding(Thickness::new(16.0, 13.0, 16.0, 13.0))
@@ -1652,8 +1575,7 @@ fn pref_row(pal: &Palette, cx: &Cx, title: &str, detail: String, editor: PrefEdi
         )
 }
 
-/// Enter as a dialog's default action, for its default button. A focused button still takes
-/// Enter for itself.
+/// Makes Enter the dialog's default action. A focused button still takes Enter for itself.
 fn on_enter(cx: &Cx, message: Message) -> KeyAccelerators {
     KeyAccelerators::new([KeyAccelerator::new(
         AcceleratorKey::Enter,
@@ -1662,9 +1584,7 @@ fn on_enter(cx: &Cx, message: Message) -> KeyAccelerators {
     )])
 }
 
-/// The editor for one Preferences value: a smoke overlay over Preferences with a text box,
-/// Browse for the folder, and Set / Cancel. Mirrors GTK's AlertDialog editors. Not a
-/// ContentDialog: that takes the system theme, not the window's.
+/// An overlay rather than a ContentDialog, which takes the system's theme instead of the window's.
 fn pref_edit_overlay(p: &Patcher, cx: &Cx, edit: &PrefEdit) -> View {
     let pal = &p.palette;
     let (title, hint, placeholder) = match edit.editor {
@@ -1707,7 +1627,6 @@ fn pref_edit_overlay(p: &Patcher, cx: &Cx, edit: &PrefEdit) -> View {
         ));
     }
 
-    // Set on the left, Cancel on the right, as in the overwrite prompt.
     let buttons = Grid::new()
         .columns([GridLength::Star(1.0), GridLength::Star(1.0)])
         .column_spacing(8.0)
@@ -1756,8 +1675,8 @@ fn pref_edit_overlay(p: &Patcher, cx: &Cx, edit: &PrefEdit) -> View {
         .content(dialog)
 }
 
-/// "Default output filename suffix". The suffix goes between the encode's name and the
-/// extension when auto-naming the output; clearing it resets to [`DEFAULT_OUTPUT_SUFFIX`].
+/// The suffix goes between the encode's name and the extension. Clearing it resets it to
+/// [`DEFAULT_OUTPUT_SUFFIX`].
 fn suffix_row(p: &Patcher, cx: &Cx) -> View {
     let detail = Settings::load()
         .default_output_suffix
@@ -1772,8 +1691,7 @@ fn suffix_row(p: &Patcher, cx: &Cx) -> View {
     )
 }
 
-/// "Default output folder". Auto-named outputs are saved there; clearing it resets to "same
-/// folder as the encode".
+/// Auto-named outputs go here. Clearing it resets it to the encode's folder.
 fn folder_row(p: &Patcher, cx: &Cx) -> View {
     let detail = Settings::load()
         .default_output_dir
@@ -1789,11 +1707,9 @@ fn folder_row(p: &Patcher, cx: &Cx) -> View {
     )
 }
 
-/// One tool row in Preferences: status dot, name + resolution detail, Edit button.
 fn tool_row(p: &Patcher, cx: &Cx, tool: Tool, resolution: &Resolution) -> View {
     let pal = &p.palette;
-    // green = on PATH · blue = custom user path · purple = install dir · red = missing. The
-    // blue and purple are fixed colours: a custom-path dot must not follow the accent.
+    // Blue and purple are fixed colours, because a custom path's dot must not follow the accent.
     let (dot, detail): (Brush, String) = match resolution {
         Resolution::OnPath(p) => (pal.success.into(), format!("On PATH · {}", p.display())),
         Resolution::Override(p) => (
@@ -1843,9 +1759,7 @@ fn tool_row(p: &Patcher, cx: &Cx, tool: Tool, resolution: &Resolution) -> View {
         )
 }
 
-// ===================== App menu overlay =====================
-
-/// Where a theme's button sits in the switcher and in [`Patcher::theme_refs`].
+/// The button's position in the switcher and in [`Patcher::theme_refs`].
 fn theme_index(mode: ThemeMode) -> usize {
     match mode {
         ThemeMode::System => 0,
@@ -1854,16 +1768,13 @@ fn theme_index(mode: ThemeMode) -> usize {
     }
 }
 
-/// The "…" app menu, mirroring the GTK popover: a three-way theme switcher on top, then icon
-/// menu entries (Preferences / Help / About). A custom overlay rather than a native flyout: menu
-/// flyout items can't carry icons or custom rows, and a rich flyout can't be closed when an
-/// entry is picked. Transparent click-catchers behind the panel dismiss it.
+/// An overlay rather than a native flyout: menu flyout items can't carry icons or custom rows, and
+/// a rich flyout can't be closed when an entry is picked.
 fn menu_overlay(p: &Patcher, cx: &Cx) -> View {
     let pal = &p.palette;
-    // The catchers leave a notch over the "…" button so its own click toggles the menu shut
-    // (a click there would otherwise reach both and net out to "never closes"). Three pieces:
-    // the title bar strip, the breadcrumb row minus the notch, and everything below.
-    // Transparent (not unset) backgrounds: a null background isn't hit-testable.
+    // The catchers leave a notch over the menu button, because a click there would reach both and
+    // never close the menu. Their backgrounds are transparent rather than unset, since a null
+    // background isn't hit-testable.
     let catcher = |height: Option<f64>, margin: Thickness| -> View {
         let catcher = Border::new()
             .background(Color::transparent())
@@ -1881,7 +1792,6 @@ fn menu_overlay(p: &Patcher, cx: &Cx) -> View {
         }
     };
 
-    // Theme switcher: three equal segments, selected = accent.
     let theme_button = |mode: ThemeMode, g: &str, label: &str, column: i32| -> View {
         let selected = p.theme == mode;
         let fg = if selected {
@@ -1978,7 +1888,7 @@ fn menu_overlay(p: &Patcher, cx: &Cx) -> View {
         .width(240.0)
         .horizontal_alignment(HorizontalAlignment::Right)
         .vertical_alignment(VerticalAlignment::Top)
-        // Anchored under the "…" button at the right end of the breadcrumb row.
+        // Under the menu button, at the right end of the breadcrumb row.
         .margin(Thickness::new(0.0, 82.0, 12.0, 0.0))
         .content(
             StackPanel::new().spacing(1.0).children((
@@ -1995,18 +1905,15 @@ fn menu_overlay(p: &Patcher, cx: &Cx) -> View {
 
     Grid::new().children((
         catcher(Some(32.0), Thickness::new(0.0, 0.0, 0.0, 0.0)),
-        // The notch: the "…" button spans ~12..52px from the right edge.
+        // The menu button spans about 12 to 52px from the right edge.
         catcher(Some(48.0), Thickness::new(0.0, 32.0, 90.0, 0.0)),
         catcher(None, top(80.0)),
         panel,
     ))
 }
 
-// ===================== Dialogs =====================
-
-/// The overwrite confirmation, a smoke overlay so the destructive Replace button can be red.
-/// Replace sits on the left, away from the pointer's resting spot; Cancel is the safe
-/// right-hand button.
+/// An overlay, so Replace can be red. It goes on the left, away from where the pointer usually
+/// rests.
 fn overwrite_overlay(p: &Patcher, cx: &Cx) -> View {
     let pal = &p.palette;
     let name = file_name(&p.output);
@@ -2072,8 +1979,7 @@ fn overwrite_overlay(p: &Patcher, cx: &Cx) -> View {
         .content(dialog)
 }
 
-/// The About dialog, a smoke overlay like the other two. A ContentDialog takes the system's
-/// theme, not the window's, so it came up dark in a light window (and the reverse).
+/// An overlay rather than a ContentDialog, which takes the system's theme instead of the window's.
 fn about_overlay(p: &Patcher, cx: &Cx) -> View {
     let pal = &p.palette;
     let dialog = Border::new()

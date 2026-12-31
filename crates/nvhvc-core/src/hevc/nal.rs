@@ -1,75 +1,52 @@
-//! Annex B NAL framing and emulation-prevention handling.
-//!
-//! An Annex B stream is a sequence of NAL units each preceded by a start code (`00 00 01`, often
-//! with an extra leading `00`). Within a NAL, the byte sequence `00 00 00/01/02/03` cannot appear
-//! literally, so encoders insert an *emulation-prevention three byte* (`03`) to break it up:
-//! `00 00 03 00/01/02/03`. Decoding RBSP means removing those `03` bytes; encoding RBSP back to
-//! the wire format means re-inserting them.
-//!
-//! The original Python tool used a blanket `00 00 -> 00 00 03` replacement, which inserts spurious
-//! bytes. The functions here implement the spec-correct rule and round-trip exactly.
+//! Within a NAL, the bytes `00 00 00/01/02/03` can't appear, so encoders insert an
+//! emulation-prevention `03`: `00 00 03 00/01/02/03`. RBSP is the NAL without those bytes.
 
-/// `nal_unit_type` for a Video Parameter Set.
+/// `nal_unit_type`, from H.265 Table 7-1.
 pub const NAL_VPS: u8 = 32;
-/// `nal_unit_type` for a Sequence Parameter Set.
 pub const NAL_SPS: u8 = 33;
-/// `nal_unit_type` for a Picture Parameter Set.
 pub const NAL_PPS: u8 = 34;
-/// `nal_unit_type` for a prefix SEI (precedes the picture it describes).
 pub const NAL_PREFIX_SEI: u8 = 39;
-/// `nal_unit_type` for a suffix SEI.
 pub const NAL_SUFFIX_SEI: u8 = 40;
 
-/// First IRAP (Intra Random Access Point) VCL `nal_unit_type` — `BLA_W_LP`.
+/// `BLA_W_LP`.
 pub const NAL_IRAP_FIRST: u8 = 16;
-/// Last IRAP VCL `nal_unit_type` — `RSV_IRAP_VCL23` (the reserved upper bound; H.265 defines
-/// an IRAP picture as any VCL NAL in `BLA_W_LP..=RSV_IRAP_VCL23`, i.e. all BLA/IDR/CRA plus
-/// the reserved IRAP range).
+/// `RSV_IRAP_VCL23`. H.265 defines an IRAP picture as any VCL NAL in `BLA_W_LP..=RSV_IRAP_VCL23`.
 pub const NAL_IRAP_LAST: u8 = 23;
 
-/// A NAL unit located within an Annex B buffer. All offsets index the original buffer.
+/// Offsets index the original buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Nal {
-    /// Offset of the first byte of this unit's start code.
     pub start_code: usize,
-    /// Offset of the NAL header (first byte after the start code).
     pub header: usize,
-    /// Exclusive end of this unit (the next unit's `start_code`, or the buffer length).
+    /// Exclusive.
     pub end: usize,
-    /// `nal_unit_type` extracted from the header (bits 1..=6 of the first header byte).
     pub nal_type: u8,
 }
 
 impl Nal {
-    /// Video Coding Layer NALs (slice data) have types 0..=31.
     pub fn is_vcl(&self) -> bool {
         self.nal_type <= 31
     }
 
-    /// Whether this is an IRAP (Intra Random Access Point) VCL NAL — the pictures a decoder
-    /// can begin decoding from, each of which starts a new coded (layer-wise) video sequence.
+    /// Intra Random Access Point: a picture a decoder can start from.
     pub fn is_irap(&self) -> bool {
         (NAL_IRAP_FIRST..=NAL_IRAP_LAST).contains(&self.nal_type)
     }
 
-    /// Whether this VCL NAL is the first slice segment of its picture, i.e. it begins a new
-    /// coded picture. Reads `first_slice_segment_in_pic_flag`, the top bit of the slice
-    /// segment header (the byte right after the 2-byte NAL header). A VCL NAL header never
-    /// starts with `00 00`, so that byte is never an emulation-prevention artefact.
+    /// Reads `first_slice_segment_in_pic_flag`, the top bit after the 2-byte NAL header. A VCL NAL
+    /// header never starts with `00 00`, so that byte is never an emulation-prevention byte.
     pub fn is_first_slice(&self, buf: &[u8]) -> bool {
         self.is_vcl() && buf.get(self.header + 2).is_some_and(|b| b & 0x80 != 0)
     }
 
-    /// The on-wire bytes of this NAL: the 2-byte header plus payload, excluding the start code.
+    /// With the 2-byte header, without the start code.
     pub fn raw<'a>(&self, buf: &'a [u8]) -> &'a [u8] {
         &buf[self.header..self.end]
     }
 }
 
-/// Locates every NAL unit in an Annex B buffer, in order.
-///
-/// Start codes are detected as `00 00 01`; an immediately preceding `00` is folded into the start
-/// code so the reported `end` of the previous NAL excludes it.
+/// A `00` right before `00 00 01` belongs to the start code, so the previous NAL's `end` excludes
+/// it.
 pub fn find_nals(buf: &[u8]) -> Vec<Nal> {
     // (start_code_offset, header_offset) for each start code.
     let mut codes: Vec<(usize, usize)> = Vec::new();
@@ -103,10 +80,7 @@ pub fn find_nals(buf: &[u8]) -> Vec<Nal> {
     nals
 }
 
-/// Removes emulation-prevention bytes, turning on-wire NAL bytes into RBSP.
-///
-/// A `03` is dropped when it directly follows `00 00` and is itself followed by a byte `<= 03`
-/// (or sits at the end of the unit). This is the exact inverse of [`add_emulation_prevention`].
+/// A `03` after `00 00` is dropped when a byte `<= 03` follows or the unit ends.
 pub fn remove_emulation_prevention(nal: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(nal.len());
     let mut zeros = 0u32; // consecutive 0x00 already pushed to `out`
@@ -114,7 +88,6 @@ pub fn remove_emulation_prevention(nal: &[u8]) -> Vec<u8> {
     while i < nal.len() {
         let b = nal[i];
         if zeros >= 2 && b == 0x03 && nal.get(i + 1).is_none_or(|&n| n <= 0x03) {
-            // Emulation-prevention byte: skip it and reset the run.
             zeros = 0;
             i += 1;
             continue;
@@ -130,10 +103,6 @@ pub fn remove_emulation_prevention(nal: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Inserts emulation-prevention bytes, turning RBSP into on-wire NAL bytes.
-///
-/// After any `00 00`, if the next byte is `<= 03`, a `03` is inserted first. This guarantees the
-/// forbidden sequences `00 00 00/01/02/03` never appear in the output.
 pub fn add_emulation_prevention(rbsp: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(rbsp.len() + rbsp.len() / 64 + 1);
     let mut zeros = 0u32; // consecutive trailing 0x00 in `out`
@@ -158,7 +127,6 @@ mod tests {
 
     #[test]
     fn finds_three_and_four_byte_start_codes() {
-        // VPS (4-byte sc) | SPS (3-byte sc) | a VCL slice (4-byte sc).
         let mut buf = Vec::new();
         buf.extend_from_slice(&[0x00, 0x00, 0x00, 0x01, 0x40, 0x01, 0xAA]); // type 32 (VPS)
         buf.extend_from_slice(&[0x00, 0x00, 0x01, 0x42, 0x01, 0xBB]); // type 33 (SPS)
@@ -169,7 +137,6 @@ mod tests {
         assert_eq!(nals[0].nal_type, NAL_VPS);
         assert_eq!(nals[1].nal_type, NAL_SPS);
         assert!(nals[2].is_vcl());
-        // The SPS payload is header(2) + 0xBB.
         assert_eq!(nals[1].raw(&buf), &[0x42, 0x01, 0xBB]);
     }
 
@@ -184,7 +151,6 @@ mod tests {
             0x00, 0x00, // trailing zeros, no following byte
         ];
         let wire = add_emulation_prevention(&rbsp);
-        // Each of the first four triples gains a 03.
         assert!(wire.windows(4).any(|w| w == [0x00, 0x00, 0x03, 0x00]));
         assert_eq!(remove_emulation_prevention(&wire), rbsp);
     }
@@ -200,7 +166,6 @@ mod tests {
         // 00 00 03 03 03 -> after removing the first EPB: 00 00 03 03.
         let wire = vec![0x00, 0x00, 0x03, 0x03, 0x03];
         let rbsp = remove_emulation_prevention(&wire);
-        // Re-encoding must reproduce the wire form exactly.
         assert_eq!(add_emulation_prevention(&rbsp), wire);
     }
 }

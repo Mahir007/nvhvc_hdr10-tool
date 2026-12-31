@@ -1,8 +1,4 @@
-//! Discovery and invocation of the external command-line tools the pipeline shells out to.
-//!
-//! Resolution order for each tool: an explicit user override (a full path to the executable, or a
-//! directory containing it) → the system `PATH` → a few well-known install locations. This means a
-//! user-configured path always wins, even when a system copy exists (as requested).
+//! A custom path always wins over `PATH`, and `PATH` over the well-known install folders.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,23 +7,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 
-/// An external tool the pipeline can use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tool {
-    /// `ffmpeg` — stream extraction and the universal remux fallback.
     Ffmpeg,
-    /// `ffprobe` — source metadata probing.
     Ffprobe,
-    /// `mkvmerge` — Matroska remux.
     Mkvmerge,
-    /// `mkvextract` — Matroska timestamp extraction.
     Mkvextract,
-    /// `MP4Box` (GPAC) — MP4 remux.
     Mp4box,
 }
 
 impl Tool {
-    /// A stable, human-readable label (also used in error messages).
     pub fn label(self) -> &'static str {
         match self {
             Tool::Ffmpeg => "ffmpeg",
@@ -38,7 +27,6 @@ impl Tool {
         }
     }
 
-    /// What to install when this tool is missing.
     pub fn install_hint(self) -> &'static str {
         match self {
             Tool::Ffmpeg => "install ffmpeg",
@@ -48,13 +36,11 @@ impl Tool {
         }
     }
 
-    /// [`Tool::install_hint`] plus the custom-path alternative, for messages shown outside the
-    /// preferences. The tool's own preferences row has the path editor next to it.
+    /// For messages outside Preferences, where a tool's row has the path editor next to it.
     pub fn missing_hint(self) -> String {
         format!("{} or set a custom path in settings", self.install_hint())
     }
 
-    /// Candidate executable base names to look for on `PATH` (case variations included).
     fn program_names(self) -> &'static [&'static str] {
         match self {
             Tool::Ffmpeg => &["ffmpeg"],
@@ -65,8 +51,7 @@ impl Tool {
         }
     }
 
-    /// Well-known install locations to check when the tool is not on `PATH` (mainly Windows, where
-    /// MKVToolNix and GPAC do not add themselves to `PATH`).
+    /// MKVToolNix and GPAC don't add themselves to `PATH` on Windows.
     fn common_locations(self) -> Vec<PathBuf> {
         let mut out = Vec::new();
         let program_files: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]
@@ -98,25 +83,19 @@ impl Tool {
     }
 }
 
-/// How a tool was resolved — surfaced so a UI can show *where* each tool came from.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Resolution {
-    /// Found via the user's explicit override.
     Override(PathBuf),
-    /// Found on the system `PATH`.
     OnPath(PathBuf),
-    /// Found at a well-known install location (not on `PATH`).
     Fallback(PathBuf),
-    /// An override was set, but the path doesn't point to an executable. Kept (with the bad
-    /// path) so the UI can warn about it instead of silently falling back to `PATH`.
+    /// Set, but not an executable. Kept so the UI can warn about it instead of silently using
+    /// `PATH`.
     OverrideMissing(PathBuf),
-    /// Not found anywhere.
     #[default]
     NotFound,
 }
 
 impl Resolution {
-    /// The resolved executable path, if any.
     pub fn path(&self) -> Option<&Path> {
         match self {
             Resolution::Override(p) | Resolution::OnPath(p) | Resolution::Fallback(p) => Some(p),
@@ -124,18 +103,13 @@ impl Resolution {
         }
     }
 
-    /// Whether the tool was found.
     pub fn is_found(&self) -> bool {
         self.path().is_some()
     }
 }
 
-/// Resolves a tool, reporting *how* it was found: override → `PATH` → well-known install dirs.
-///
-/// `override_path` may point directly at the executable or at a directory that contains it.
+/// `override_path` is the executable or a folder that has it.
 pub fn resolve_detailed(tool: Tool, override_path: Option<&Path>) -> Resolution {
-    // 1. Explicit override (file or containing directory). An explicit override always wins: if
-    //    it's set but resolves to nothing, report it missing rather than silently using `PATH`.
     if let Some(p) = override_path {
         if p.is_file() {
             return Resolution::Override(p.to_path_buf());
@@ -152,14 +126,12 @@ pub fn resolve_detailed(tool: Tool, override_path: Option<&Path>) -> Resolution 
         return Resolution::OverrideMissing(p.to_path_buf());
     }
 
-    // 2. PATH.
     for name in tool.program_names() {
         if let Ok(found) = which::which(name) {
             return Resolution::OnPath(found);
         }
     }
 
-    // 3. Well-known install locations.
     if let Some(found) = tool.common_locations().into_iter().find(|c| c.is_file()) {
         return Resolution::Fallback(found);
     }
@@ -167,26 +139,19 @@ pub fn resolve_detailed(tool: Tool, override_path: Option<&Path>) -> Resolution 
     Resolution::NotFound
 }
 
-/// Resolves a tool to a path (override → `PATH` → well-known dirs), discarding the source.
 pub fn resolve(tool: Tool, override_path: Option<&Path>) -> Option<PathBuf> {
     resolve_detailed(tool, override_path)
         .path()
         .map(Path::to_path_buf)
 }
 
-/// Per-tool override paths, typically loaded from the user's settings.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Overrides {
-    /// Override for `ffmpeg`.
     pub ffmpeg: Option<PathBuf>,
-    /// Override for `ffprobe`.
     pub ffprobe: Option<PathBuf>,
-    /// Override for `mkvmerge`.
     pub mkvmerge: Option<PathBuf>,
-    /// Override for `mkvextract`.
     pub mkvextract: Option<PathBuf>,
-    /// Override for `MP4Box`.
     pub mp4box: Option<PathBuf>,
 }
 
@@ -202,7 +167,6 @@ impl Overrides {
     }
 }
 
-/// A resolved set of tools, each carrying *how* it was found.
 #[derive(Debug, Clone, Default)]
 pub struct Toolset {
     ffmpeg: Resolution,
@@ -213,7 +177,6 @@ pub struct Toolset {
 }
 
 impl Toolset {
-    /// Resolves every tool, applying the given overrides.
     pub fn discover(overrides: &Overrides) -> Self {
         let r = |t: Tool| resolve_detailed(t, overrides.for_tool(t));
         Self {
@@ -225,7 +188,6 @@ impl Toolset {
         }
     }
 
-    /// How `tool` was resolved.
     pub fn resolution(&self, tool: Tool) -> &Resolution {
         match tool {
             Tool::Ffmpeg => &self.ffmpeg,
@@ -236,7 +198,7 @@ impl Toolset {
         }
     }
 
-    /// Every tool paired with how it was resolved, in display order (for listing in a UI).
+    /// In display order.
     pub fn all(&self) -> [(Tool, &Resolution); 5] {
         [
             (Tool::Ffmpeg, &self.ffmpeg),
@@ -247,7 +209,6 @@ impl Toolset {
         ]
     }
 
-    /// Returns the resolved path for `tool`, or a [`Error::ToolNotFound`] with a fix hint.
     pub fn require(&self, tool: Tool) -> Result<&Path> {
         self.resolution(tool).path().ok_or(Error::ToolNotFound {
             tool: tool.label(),
@@ -255,12 +216,10 @@ impl Toolset {
         })
     }
 
-    /// Whether `tool` was found.
     pub fn has(&self, tool: Tool) -> bool {
         self.resolution(tool).is_found()
     }
 
-    /// Replaces how `tool` was resolved.
     #[cfg(test)]
     pub(crate) fn set(&mut self, tool: Tool, resolution: Resolution) {
         match tool {
@@ -273,7 +232,6 @@ impl Toolset {
     }
 }
 
-/// Renders a path as a command-line argument, erroring if it is not valid UTF-8.
 pub fn path_arg(p: &Path) -> Result<&str> {
     p.to_str().ok_or_else(|| Error::Probe {
         what: "file path",
@@ -281,19 +239,14 @@ pub fn path_arg(p: &Path) -> Result<&str> {
     })
 }
 
-/// Runs a tool to completion, returning captured stdout. Errors include captured stderr.
-///
-/// With `NVHVC_TRACE` set (any non-empty value), every invocation is logged to stderr with
-/// its wall-clock duration — the pipeline's time is almost entirely spent in these children,
-/// so this is the built-in profiler.
+/// With `NVHVC_TRACE` set, logs each command and how long it took to stderr.
 pub fn run_capture(program: &Path, tool: Tool, args: &[&str]) -> Result<Vec<u8>> {
     let trace = std::env::var_os("NVHVC_TRACE").is_some_and(|v| !v.is_empty());
     let started = trace.then(std::time::Instant::now);
     let mut cmd = Command::new(program);
     cmd.args(args);
-    // Console children pop up their own console window when the parent is a GUI app — every
-    // pipeline stage flashed a terminal on Windows (and paid the console-creation cost). All
-    // output is piped, so the children never need a console.
+    // Without this, each tool opens a console window when the parent is a GUI app. All output is
+    // piped, so none needs a console.
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -319,7 +272,6 @@ pub fn run_capture(program: &Path, tool: Tool, args: &[&str]) -> Result<Vec<u8>>
     Ok(output.stdout)
 }
 
-/// Runs a tool to completion, discarding stdout. Errors include captured stderr.
 pub fn run(program: &Path, tool: Tool, args: &[&str]) -> Result<()> {
     run_capture(program, tool, args).map(|_| ())
 }
@@ -336,8 +288,6 @@ mod tests {
 
     #[test]
     fn nonexistent_override_is_reported_missing() {
-        // An explicit but broken override must NOT silently fall back to PATH — it resolves to
-        // `OverrideMissing` (carrying the bad path) and yields no usable executable.
         let bogus = Path::new("Z:/definitely/not/here/ffprobe.exe");
         assert_eq!(
             resolve_detailed(Tool::Ffprobe, Some(bogus)),

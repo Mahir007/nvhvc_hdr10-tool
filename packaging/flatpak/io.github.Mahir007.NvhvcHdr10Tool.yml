@@ -1,8 +1,3 @@
-# Build and install locally, from the repo root:
-#   flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/io.github.Mahir007.NvhvcHdr10Tool.yml
-#   flatpak run io.github.Mahir007.NvhvcHdr10Tool gui
-#   flatpak run io.github.Mahir007.NvhvcHdr10Tool tools
-#
 # The sandbox can't run the host's media tools, so ffmpeg, MKVToolNix and GPAC are built here.
 # MKVToolNix needs Qt Core, Boost and GMP, which the GNOME SDK doesn't have.
 id: io.github.Mahir007.NvhvcHdr10Tool

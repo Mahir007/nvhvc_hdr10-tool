@@ -1,10 +1,3 @@
-; The per-user installer for nvhvc.exe, for Inno Setup 7. CI compiles it with:
-;
-;   iscc /DVersion=<version> /DBinDir=<folder with nvhvc.exe> /O<output folder> packaging\inno\nvhvc.iss
-;
-; BinDir must hold an nvhvc.exe built with NVHVC_WINUI_RUNTIME=framework, which uses the Windows
-; App Runtime installed on the system. Setup installs that runtime when it's missing.
-
 #ifndef Version
   #define Version "0.0.0-dev"
 #endif
@@ -12,8 +5,7 @@
   #define BinDir "..\..\target\release"
 #endif
 
-; Microsoft's installer for the runtime, which Setup downloads when the runtime is missing. Any
-; 2.x from 2.4 on runs the app. Change the URL and the hash together.
+; Any 2.x from 2.4 on runs the app. Change the URL and the hash together.
 #define RuntimeUrl "https://aka.ms/windowsappsdk/2.7/2.7.0/windowsappruntimeinstall-x64.exe"
 #define RuntimeSha256 "ed1ac8aa9497473389a288017c7fc352c382ba8df6c08f36ddb5815bff283b2a"
 
@@ -25,7 +17,6 @@ AppPublisher=Mahir007
 AppPublisherURL=https://github.com/Mahir007/nvhvc_hdr10-tool
 AppSupportURL=https://github.com/Mahir007/nvhvc_hdr10-tool/issues
 AppUpdatesURL=https://github.com/Mahir007/nvhvc_hdr10-tool/releases
-; For the current user only, in %LOCALAPPDATA%\Programs, without asking for admin rights.
 PrivilegesRequired=lowest
 DefaultDirName={autopf}\nvhvc
 DisableProgramGroupPage=yes
@@ -65,8 +56,7 @@ var
   DownloadPage: TDownloadWizardPage;
   RuntimeError: String;
 
-// Asks nvhvc.exe whether the runtime it needs is installed. Before installing, it runs from
-// Setup's temporary folder.
+// Before installing, nvhvc.exe runs from Setup's temporary folder.
 function RuntimeInstalled(): Boolean;
 var
   Code: Integer;
@@ -79,8 +69,7 @@ begin
     Log('The Windows App Runtime is missing.');
 end;
 
-// Downloads Microsoft's runtime installer, runs it and checks again. Without admin rights it
-// installs the runtime for the current user.
+// Without admin rights, Microsoft's installer installs the runtime for the current user.
 function InstallRuntime(): Boolean;
 var
   Code: Integer;
@@ -127,8 +116,7 @@ begin
   end;
 end;
 
-// Path with every entry that names Dir left out, ignoring case and a trailing backslash. The
-// other entries stay as they are, empty ones included.
+// Ignores case and a trailing backslash. The other entries stay as they are, empty ones included.
 function PathWithout(Path, Dir: String): String;
 var
   Rest, Entry: String;
@@ -153,7 +141,6 @@ begin
   end;
 end;
 
-// Adds the app's folder to the user's PATH, or takes it off. Only that entry changes.
 procedure SetUserPath(Add: Boolean);
 var
   Path, NewPath, Dir: String;

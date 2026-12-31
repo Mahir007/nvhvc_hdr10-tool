@@ -1,20 +1,17 @@
-//! Release notes for a tag, in this order: a pre-release warning, the rest of the tag's message,
-//! the downloads, the changes since the previous release, and how to check the downloads.
-
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
-/// One kind of file a release ships. Files matching `glob` go in their `system`'s row of the
-/// download table, as a link reading `text`, or the file's name when there's none.
+/// A file matching `glob` goes in `system`'s row of the download table. The link reads `text`, or
+/// the file's name without one.
 struct Kind {
     glob: &'static str,
     system: System,
     text: Option<&'static str>,
 }
 
-/// The files nvhvc releases, in the order the table lists them.
+/// In the order of the download table.
 const KINDS: &[Kind] = &[
     Kind {
         glob: "nvhvc-*-windows-x64-setup.exe",
@@ -105,7 +102,6 @@ pub struct Commit {
     pub body: String,
 }
 
-/// Everything the notes are written from.
 #[derive(Clone, Debug)]
 pub struct Release {
     pub tag: String,
@@ -113,17 +109,16 @@ pub struct Release {
     pub repo: String,
     /// The annotated tag's message, if the tag has one.
     pub message: Option<String>,
-    /// `README.md` at the tag.
+    /// At the tag.
     pub readme: Option<String>,
-    /// The archive names the `.sha256` files list.
+    /// From the `.sha256` files.
     pub files: Vec<String>,
-    /// The tag the changes are counted from.
+    /// The tag the changes count from.
     pub previous: Option<String>,
-    /// The commits since `previous`, oldest first, without merges.
+    /// Since `previous`, oldest first, without merges.
     pub commits: Vec<Commit>,
 }
 
-/// Reads the release from the git repository in the current folder and writes its notes.
 pub fn from_git(tag: &str, repo: &str, sha256_files: &[String]) -> Result<String, String> {
     let mut files = Vec::new();
     for path in sha256_files {
@@ -266,7 +261,7 @@ fn message_after_first_line(message: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
-/// A system's row of the download table, with its links as (text, file name).
+/// The links are (text, file name).
 struct Row<'a> {
     system: System,
     links: Vec<(&'a str, &'a str)>,

@@ -1,5 +1,3 @@
-//! End-to-end orchestration: probe → extract → patch → capture timing → remux.
-
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
@@ -8,21 +6,17 @@ use crate::probe::{ProbedHdr10, probe_hdr10};
 use crate::tools::{Tool, Toolset};
 use crate::{extract, remux, timing};
 
-/// Output container formats the pipeline can write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Container {
-    /// Matroska — holds every track type; the lossless default.
     #[default]
     Mkv,
-    /// MP4 — broad device compatibility, but only carries MP4-compatible tracks.
     Mp4,
 }
 
 impl Container {
-    /// Every supported container, in display order.
+    /// In display order.
     pub const ALL: [Container; 2] = [Container::Mkv, Container::Mp4];
 
-    /// The container implied by a path's extension, if it's one we can write.
     pub fn from_path(path: &Path) -> Option<Container> {
         match path
             .extension()
@@ -36,7 +30,6 @@ impl Container {
         }
     }
 
-    /// The file extension (without the dot).
     pub fn extension(self) -> &'static str {
         match self {
             Container::Mkv => "mkv",
@@ -44,7 +37,6 @@ impl Container {
         }
     }
 
-    /// Human-readable label for pickers and summaries.
     pub fn label(self) -> &'static str {
         match self {
             Container::Mkv => "Matroska (.mkv)",
@@ -52,7 +44,7 @@ impl Container {
         }
     }
 
-    /// Parses the persisted `Settings::default_container` value (unknown → Mkv).
+    /// An unknown value is Mkv.
     pub fn from_setting(s: Option<&str>) -> Container {
         match s {
             Some("mp4") => Container::Mp4,
@@ -60,43 +52,31 @@ impl Container {
         }
     }
 
-    /// The value persisted in `Settings::default_container`.
     pub fn as_setting(self) -> &'static str {
         self.extension()
     }
 }
 
-/// Knobs for a pipeline run.
 #[derive(Debug, Clone, Default)]
 pub struct PipelineOptions {
-    /// Override the chroma sample location written to the VUI. `None` preserves the encode's own.
+    /// `None` keeps the encode's own.
     pub chroma_loc: Option<u32>,
-    /// Keep the intermediate extracted/patched/timecode files instead of deleting them.
     pub keep_intermediates: bool,
-    /// Inject these values instead of the source's probed metadata (user overrides from a GUI).
-    /// The source is still probed for the report; only the injected signalling changes.
+    /// Replaces the probed metadata. The source is still probed for the report.
     pub metadata_override: Option<Hdr10Metadata>,
 }
 
-/// Stages emitted by the pipeline so a front-end can show progress.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
-    /// Reading HDR10 metadata from the source.
     Probing,
-    /// Extracting the raw HEVC from the encode.
     Extracting,
-    /// Editing the bitstream (SPS VUI + SEI).
     Patching,
-    /// Capturing the encode's per-frame timing.
     CapturingTiming,
-    /// Muxing the patched video back into a container.
     Remuxing,
-    /// Finished.
     Done,
 }
 
 impl Stage {
-    /// A short human-readable label.
     pub fn label(self) -> &'static str {
         match self {
             Stage::Probing => "Probing source metadata",
@@ -109,35 +89,22 @@ impl Stage {
     }
 }
 
-/// What a pipeline run produced.
 #[derive(Debug, Clone)]
 pub struct PipelineReport {
-    /// The HDR10 metadata probed from the source.
     pub probed: ProbedHdr10,
-    /// The metadata actually written into the encode (the probe, or the caller's override).
+    /// The probed metadata, or the caller's override.
     pub injected: Hdr10Metadata,
-    /// Number of SPS NAL units rewritten in the encode.
     pub sps_patched: usize,
-    /// Number of HDR10 SEI NALs inserted — one per IRAP (random-access) access unit that
-    /// didn't already carry a mastering-display SEI. Zero means the encode already signalled
-    /// HDR10 at every random-access point.
+    /// Zero means every IRAP already had an HDR10 SEI.
     pub sei_insertions: usize,
-    /// Number of video frames whose timestamps were captured and reproduced (when known).
     pub frames: Option<usize>,
-    /// The encode's track inventory that the remux carried over (when known).
     pub tracks: Option<crate::timing::MkvTracks>,
-    /// Human-readable descriptions of tracks the output container couldn't hold (MP4 only;
-    /// always empty for Matroska). E.g. `["2 PGS subtitles", "1 attachment"]`.
+    /// MP4 only, such as `["2 PGS subtitles", "1 attachment"]`.
     pub dropped_tracks: Vec<String>,
-    /// The finished output file.
     pub output: PathBuf,
 }
 
-/// Runs the full patch pipeline: read HDR10 from `source`, inject it into `encoded`, write `output`.
-///
-/// The output container is chosen from `output`'s extension (`.mkv` or `.mp4`). Timing is taken
-/// from `encoded` and reproduced exactly; its non-video tracks are carried over (for MP4, only
-/// the tracks MP4 can hold — the rest are reported in [`PipelineReport::dropped_tracks`]).
+/// `output`'s extension picks the container.
 pub fn run(
     tools: &Toolset,
     source: &Path,
@@ -148,7 +115,6 @@ pub fn run(
     run_with_progress(tools, source, encoded, output, opts, &mut |_| {})
 }
 
-/// Like [`run`], but reports each [`Stage`] to `progress` as it begins.
 pub fn run_with_progress(
     tools: &Toolset,
     source: &Path,
@@ -160,7 +126,6 @@ pub fn run_with_progress(
     let ffprobe = tools.require(Tool::Ffprobe)?;
     let ffmpeg = tools.require(Tool::Ffmpeg)?;
 
-    // 1. Probe the source for HDR10 metadata.
     progress(Stage::Probing);
     let mut probed = probe_hdr10(ffprobe, source)?;
     if let Some(chroma) = opts.chroma_loc {
@@ -187,13 +152,10 @@ pub fn run_with_progress(
     let patched = work.join("patched.hevc");
     let timecodes = work.join("timestamps.txt");
 
-    // 2. Extract the raw HEVC from the encode. The MP4 assembly reads the encode end-to-end
-    //    several more times (timing capture, packet spans, track extraction, MP4Box's direct
-    //    audio imports), so for MP4 output the encode is first staged into the workdir and
-    //    every pass reads local storage — on network/VM-share mounts the repeated re-reads
-    //    dominated the whole run, and for files larger than the page cache this wins on
-    //    local disks too. Matroska output reads the encode only a couple of times; not worth
-    //    the copy.
+    // MP4 output reads the encode end to end several more times (timing capture, packet spans,
+    // track extraction, MP4Box's audio imports). On a network or VM mount that took most of the
+    // run, so the encode is copied to the workdir first. That's also faster on a local disk when
+    // the file is larger than the page cache. Matroska output reads it only a couple of times.
     progress(Stage::Extracting);
     let staged;
     let encoded: &Path = if container == Container::Mp4 {
@@ -209,17 +171,13 @@ pub fn run_with_progress(
     };
     extract::extract_hevc(ffmpeg, encoded, &extracted)?;
 
-    // 3. Patch the bitstream.
     progress(Stage::Patching);
     let input = std::fs::read(&extracted)?;
     let (patched_bytes, patch_report) = patch_stream(&input, &metadata)?;
     std::fs::write(&patched, &patched_bytes)?;
 
-    // 4. Capture timing and remux into the chosen container. Only mkvmerge can re-apply the
-    //    captured per-frame timing, so MKVToolNix is a hard requirement (front-ends surface
-    //    missing tools before the run via [`required_tools`]).
-    // Timing comes from mkvextract for Matroska encodes (bit-exact, validated) and from
-    // ffprobe-synthesized packet timestamps for anything else (mkvextract only reads Matroska).
+    // Only mkvmerge can re-apply the captured timing, so MKVToolNix is always needed. mkvextract
+    // only reads Matroska, so other encodes' timing comes from ffprobe's packet timestamps.
     let matroska_input = timing::is_matroska(encoded);
     let mkvmerge = tools.require(Tool::Mkvmerge)?;
     progress(Stage::CapturingTiming);
@@ -255,11 +213,9 @@ pub fn run_with_progress(
             (Some(mkv_tracks), Vec::new())
         }
         Container::Mp4 => {
-            // mkvmerge is the only muxer that can re-apply the captured per-frame timing,
-            // so the video is retimed into a Matroska intermediate first; MP4Box then
-            // assembles the MP4 from it plus the encode's MP4-compatible tracks. The
-            // intermediate's own start offset is re-applied from the timecode file (MP4Box
-            // rebases every import to zero).
+            // mkvmerge retimes the video into a Matroska file, then MP4Box builds the MP4 from it
+            // and the encode's other tracks. MP4Box moves every import to zero, so the start offset
+            // comes from the timecode file.
             let mp4box = tools.require(Tool::Mp4box)?;
             let retimed = work.join("retimed.mkv");
             remux::remux_mkv_video_only(mkvmerge, &patched, &timecodes, &retimed)?;
@@ -284,9 +240,7 @@ pub fn run_with_progress(
                 &mkv_tracks,
                 &mut plan,
             );
-            // Container-level HDR10 boxes (mdcv/clli) for players that read them instead of
-            // the in-band SEI (Apple/QuickTime). Written from the injected metadata during the
-            // assembly write; when there's no mastering display there's nothing to stamp.
+            // Apple players read HDR10 from the container's mdcv and clli boxes instead of the SEI.
             let hdr_xml = match &metadata.mastering_display {
                 Some(md) => {
                     let xml = work.join("hdr.xml");
@@ -295,10 +249,9 @@ pub fn run_with_progress(
                 }
                 None => None,
             };
-            // MP4Box seeks and rewrites heavily while assembling, and the cosmetic passes
-            // below rewrite the whole file again — on a slow output filesystem (network
-            // shares, VM mounts) that reads as a many-minute stall. Assemble next to the
-            // other intermediates and move the finished file into place in one pass.
+            // MP4Box seeks and rewrites a lot, and the steps below rewrite the whole file again. On
+            // a network share or VM mount that takes minutes, so the file is built in the workdir
+            // and moved once.
             let assembled = work.join("assembled.mp4");
             remux::remux_mp4box(
                 mp4box,
@@ -307,9 +260,9 @@ pub fn run_with_progress(
                 hdr_xml.as_deref(),
                 &assembled,
             )?;
-            // Cosmetic passes never fail the run: cover art, then real (udta) track titles —
-            // the import-time `:name=` only sets the invisible handler name. The finished
-            // file's track IDs are read back first (GPAC's assignment isn't the -add order).
+            // Cover art and track titles never fail the run. The import-time `:name=` only sets the
+            // handler name, which players don't show. The track IDs are read back, because GPAC
+            // doesn't number them in `-add` order.
             apply_mp4_cover(ffmpeg, mp4box, encoded, &work, &plan, &assembled);
             if let Ok(ids) = crate::probe::mp4_track_ids(ffprobe, &assembled) {
                 let _ = remux::mp4box_set_track_names(mp4box, &assembled, &items, &ids);
@@ -337,9 +290,7 @@ pub fn run_with_progress(
     })
 }
 
-/// Moves a finished intermediate into its final location: a cheap rename on the same
-/// filesystem, a streaming copy when the workdir and the output live on different mounts
-/// (or the target exists on Windows, where rename won't replace it).
+/// A rename fails across mounts, and on Windows when the target exists.
 fn move_into_place(from: &Path, to: &Path) -> Result<()> {
     if std::fs::rename(from, to).is_ok() {
         return Ok(());
@@ -349,15 +300,13 @@ fn move_into_place(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Creates a per-process scratch directory for intermediate files.
 fn make_workdir() -> Result<PathBuf> {
     let base = std::env::temp_dir().join(format!("nvhvc-{}", std::process::id()));
     std::fs::create_dir_all(&base)?;
     Ok(base)
 }
 
-/// The external tools a run with these inputs would need — for front-ends to check (and
-/// surface) *before* the user reaches the patch button, instead of failing mid-run.
+/// So a front-end can say what's missing before the run.
 pub fn required_tools(encoded: &Path, container: Container) -> Vec<Tool> {
     let mut required = vec![Tool::Ffprobe, Tool::Ffmpeg, Tool::Mkvmerge];
     if timing::is_matroska(encoded) {
@@ -369,11 +318,9 @@ pub fn required_tools(encoded: &Path, container: Container) -> Vec<Tool> {
     required
 }
 
-/// Produces the OGM chapter file for the MP4 assembly, when the encode has chapters. An
-/// explicit file gets written in both flavours (chpl + QT chapter track) and supersedes the
-/// stray chapter track GPAC's Matroska demux would otherwise emit alongside direct audio
-/// imports — deterministic either way. Best-effort: a failed extraction becomes a dropped
-/// note.
+/// An explicit file writes both kinds of chapters (chpl and a QuickTime chapter track) and replaces
+/// the stray chapter track GPAC's Matroska demuxer adds next to direct audio imports. A failed
+/// extraction becomes a dropped-track note.
 fn prepare_mp4_chapters(
     tools: &Toolset,
     mp4box: &Path,
@@ -408,18 +355,16 @@ fn prepare_mp4_chapters(
     }
 }
 
-/// A track's `(start_ms, media_duration_ms)` edit from its packet span, when it starts late
-/// enough to matter (MP4Box rebases imports to zero; sub-ms starts are treated as zero).
+/// `(start_ms, media_duration_ms)`, if the track starts late. MP4Box moves imports to zero. A start
+/// under 1 ms counts as zero.
 fn span_edit(spans: &[crate::probe::StreamSpan], index: u64) -> Option<(f64, f64)> {
     let span = spans.iter().find(|s| s.index == index)?;
     let start = span.start_ms.max(0.0);
     (start >= 1.0).then_some((start, span.end_ms - start))
 }
 
-/// Prepares the MP4Box `-add` items: the patched video first, then every carried track from
-/// the plan. Direct audio imports come straight from the original (bit-exact); DTS cores and
-/// SRT subtitles are extracted into `work` first. A piece that fails to extract degrades to a
-/// dropped-track note instead of failing the whole run.
+/// The patched video comes first. A track that can't be extracted becomes a dropped-track note
+/// instead of failing the run.
 fn build_mp4_items(
     ffmpeg: &Path,
     encoded: &Path,
@@ -436,11 +381,8 @@ fn build_mp4_items(
         name: plan.video_name.clone(),
         edit: video_edit,
     }];
-    // All extracted pieces (DTS cores, SRT subtitles) are attempted as ONE ffmpeg pass, so
-    // the encode is read once — per-track invocations re-read the whole file once per track,
-    // which dominated multi-track runs. If the combined pass fails (one bad track fails it
-    // all), the loop below falls back to per-track extraction so the failure degrades to a
-    // single dropped-track note.
+    // If the single pass fails, each track is extracted on its own below, so only the bad one is
+    // dropped.
     let pieces: Vec<(u64, std::path::PathBuf, Mp4Import)> = plan
         .tracks
         .iter()
@@ -491,8 +433,7 @@ fn build_mp4_items(
                 {
                     Some(remux::Mp4Source::File(out))
                 } else {
-                    // Degrades to the direct container import: still bit-exact, just the
-                    // slower path — never a dropped track.
+                    // The direct import is slower, but just as exact.
                     Some(remux::Mp4Source::Track {
                         file: encoded.to_path_buf(),
                         num: track.index + 1,
@@ -520,8 +461,7 @@ fn build_mp4_items(
             }
         };
         if let Some(source) = source {
-            // SRT cue times are absolute, so subtitles need no edit; audio gets its original
-            // container start offset back.
+            // SRT cue times are absolute, so subtitles need no edit.
             let edit = match track.import {
                 Mp4Import::TextSub => None,
                 _ => span_edit(spans, track.index),
@@ -537,8 +477,6 @@ fn build_mp4_items(
     Ok(items)
 }
 
-/// Carries the plan's image attachment into the finished MP4 as cover art. Best-effort: cover
-/// art is cosmetic, so extraction or tagging failures never fail the pipeline.
 fn apply_mp4_cover(
     ffmpeg: &Path,
     mp4box: &Path,
