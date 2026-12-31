@@ -7,11 +7,9 @@ rust-version.workspace = true
 repository.workspace = true
 description = "GTK4 + libadwaita app for the nvhvc HDR10 HEVC patcher, opened by nvhvc on Linux."
 
-[dependencies]
-nvhvc-core.workspace = true
-
 # AdwShortcutsDialog needs libadwaita 1.8.
 [target.'cfg(target_os = "linux")'.dependencies]
+nvhvc-core.workspace = true
 gtk = { package = "gtk4", version = "0.11", features = ["v4_18"] }
 adw = { package = "libadwaita", version = "0.9", features = ["v1_8"] }
 async-channel = "2"
