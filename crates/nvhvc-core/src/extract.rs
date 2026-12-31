@@ -1,16 +1,9 @@
-//! Extracting streams from a container via ffmpeg: the raw Annex B HEVC to patch, plus the
-//! per-track pieces the MP4 assembly needs (SRT subtitles, DTS cores, a cover image).
-//! ffmpeg is used here purely as an extractor/converter — MP4Box does all MP4 muxing.
-
 use std::path::Path;
 
 use crate::error::Result;
 use crate::tools::{self, Tool, path_arg};
 
-/// Copies the first video track out of `encoded` into a raw Annex B HEVC file at `out_hevc`.
-///
-/// Uses stream copy (no re-encode) plus the `hevc_mp4toannexb` bitstream filter, which converts
-/// the container's length-prefixed NALs (hvcC) into Annex B start-code framing.
+/// `hevc_mp4toannexb` turns the container's length-prefixed NALs (hvcC) into Annex B start codes.
 pub fn extract_hevc(ffmpeg: &Path, encoded: &Path, out_hevc: &Path) -> Result<()> {
     tools::run(
         ffmpeg,
@@ -34,8 +27,7 @@ pub fn extract_hevc(ffmpeg: &Path, encoded: &Path, out_hevc: &Path) -> Result<()
     )
 }
 
-/// Extracts text subtitle stream `index` to an SRT file (cue times are carried exactly; ASS/SSA
-/// styling is reduced to text). MP4Box then imports the SRT natively as tx3g.
+/// MP4Box imports the SRT natively as tx3g. ASS and SSA lose their styling.
 pub fn extract_srt(ffmpeg: &Path, input: &Path, index: u64, out_srt: &Path) -> Result<()> {
     let map = format!("0:{index}");
     tools::run(
@@ -58,10 +50,9 @@ pub fn extract_srt(ffmpeg: &Path, input: &Path, index: u64, out_srt: &Path) -> R
     )
 }
 
-/// Extracts audio stream `index` as a raw bitstream file via ffmpeg muxer `muxer` — a
-/// lossless stream copy (self-framing codecs byte for byte; AAC gains removable ADTS
-/// framing). MP4Box imports the raw file far faster than selecting the track out of the
-/// original container.
+/// Lossless: self-framing codecs byte for byte, and AAC with ADTS framing that can be removed
+/// again. MP4Box imports the raw file far faster than it selects the track out of the original
+/// container.
 pub fn extract_audio_raw(
     ffmpeg: &Path,
     input: &Path,
@@ -90,9 +81,7 @@ pub fn extract_audio_raw(
     )
 }
 
-/// Extracts audio stream `index` through the `dca_core` bitstream filter to a raw DTS file —
-/// a lossless passthrough for plain DTS, and the core substream (the only part MP4 can hold)
-/// for DTS-HD MA/HRA.
+/// Lossless for plain DTS. For DTS-HD MA/HRA it's the core, the only part MP4 can hold.
 pub fn extract_dts_core(ffmpeg: &Path, input: &Path, index: u64, out_dts: &Path) -> Result<()> {
     let map = format!("0:{index}");
     tools::run(
@@ -117,24 +106,25 @@ pub fn extract_dts_core(ffmpeg: &Path, input: &Path, index: u64, out_dts: &Path)
     )
 }
 
-/// One piece of a combined extraction pass (see [`extract_many`]).
 pub enum ExtractJob<'a> {
-    /// [`extract_audio_raw`] equivalent.
     Audio {
         index: u64,
         muxer: &'static str,
         out: &'a Path,
     },
-    /// [`extract_dts_core`] equivalent.
-    DtsCore { index: u64, out: &'a Path },
-    /// [`extract_srt`] equivalent.
-    Srt { index: u64, out: &'a Path },
+    DtsCore {
+        index: u64,
+        out: &'a Path,
+    },
+    Srt {
+        index: u64,
+        out: &'a Path,
+    },
 }
 
-/// Extracts every job's track in a single ffmpeg invocation, so the input is read once —
-/// per-track invocations re-read the whole file once per track, which dominated multi-track
-/// MP4 runs. One bad track fails the whole pass: callers fall back to the per-track
-/// extractors to isolate the failure.
+/// One ffmpeg run reads the input once. A run per track reads the whole file each time, which took
+/// most of a multi-track MP4 run. One bad track fails the whole pass, so callers then fall back to
+/// the per-track extractors.
 pub fn extract_many(ffmpeg: &Path, input: &Path, jobs: &[ExtractJob]) -> Result<()> {
     if jobs.is_empty() {
         return Ok(());
@@ -179,8 +169,7 @@ pub fn extract_many(ffmpeg: &Path, input: &Path, jobs: &[ExtractJob]) -> Result<
     tools::run(ffmpeg, Tool::Ffmpeg, &args)
 }
 
-/// Extracts a Matroska file's chapters in OGM ("simple") format — exactly what MP4Box's
-/// `-chap` option consumes.
+/// OGM is the format MP4Box's `-chap` takes.
 pub fn extract_chapters_ogm(mkvextract: &Path, input: &Path, out_txt: &Path) -> Result<()> {
     tools::run(
         mkvextract,
@@ -189,13 +178,12 @@ pub fn extract_chapters_ogm(mkvextract: &Path, input: &Path, out_txt: &Path) -> 
     )
 }
 
-/// Extracts an image attachment / attached picture at stream `index` to `out_img` (for MP4
-/// cover art). Tries the attachment dump first (Matroska attachments aren't packet streams),
-/// then a one-frame stream copy (attached-picture streams). Returns whether a file appeared —
-/// cover art is best-effort and never fails the pipeline.
+/// Tries the attachment dump first, because Matroska attachments aren't packet streams, then a
+/// one-frame stream copy for attached pictures. Cover art never fails the pipeline, so this only
+/// returns whether a file appeared.
 pub fn extract_cover(ffmpeg: &Path, input: &Path, index: u64, out_img: &Path) -> bool {
     let dump = format!("-dump_attachment:{index}");
-    // ffmpeg exits non-zero after dumping (no output file was specified) — check the file.
+    // ffmpeg exits non-zero after a dump, because it has no output file. So the file is checked.
     let _ = tools::run(
         ffmpeg,
         Tool::Ffmpeg,

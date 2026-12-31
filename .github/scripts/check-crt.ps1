@@ -1,12 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-<#
-.SYNOPSIS
-Fails if an exe needs the Visual C++ runtime DLLs, which Windows doesn't ship.
-
-.DESCRIPTION
-Reads each exe's imports, delay-loaded ones included, with dumpbin from the Visual Studio
-install. Check the exes before UPX packs them, since packing hides their imports.
-#>
+# Check the exes before UPX packs them, since packing hides their imports.
 param(
     [Parameter(Mandatory)] [string[]] $Exe
 )

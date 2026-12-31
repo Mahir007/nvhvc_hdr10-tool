@@ -1,12 +1,6 @@
-//! Human-readable names for HEVC colour codes and mastering-display gamuts.
-//!
-//! These map the integer VUI codes (and the raw mastering-display chromaticity coordinates) to
-//! friendly labels for display in the CLI/GUI. They are pure lookups over data ffprobe already
-//! provides — no extra tooling (e.g. MediaInfo) is required.
-
 use crate::hevc::sei::MasteringDisplay;
 
-/// Name for a `colour_primaries` code (H.265 Table E.3).
+/// H.265 Table E.3.
 pub fn primaries_name(code: u8) -> &'static str {
     match code {
         1 => "BT.709",
@@ -24,7 +18,7 @@ pub fn primaries_name(code: u8) -> &'static str {
     }
 }
 
-/// Name for a `transfer_characteristics` code (H.265 Table E.4).
+/// H.265 Table E.4.
 pub fn transfer_name(code: u8) -> &'static str {
     match code {
         1 => "BT.709",
@@ -48,7 +42,7 @@ pub fn transfer_name(code: u8) -> &'static str {
     }
 }
 
-/// Name for a `matrix_coeffs` code (H.265 Table E.5).
+/// H.265 Table E.5.
 pub fn matrix_name(code: u8) -> &'static str {
     match code {
         0 => "Identity (GBR)",
@@ -69,12 +63,10 @@ pub fn matrix_name(code: u8) -> &'static str {
     }
 }
 
-/// Name for the `video_full_range_flag`.
 pub fn range_name(full_range: bool) -> &'static str {
     if full_range { "Full" } else { "Limited" }
 }
 
-/// Name for a `chroma_sample_loc_type`.
 pub fn chroma_loc_name(loc: u32) -> &'static str {
     match loc {
         0 => "Type 0 (left)",
@@ -87,9 +79,7 @@ pub fn chroma_loc_name(loc: u32) -> &'static str {
     }
 }
 
-/// Identifies the gamut named by a mastering display's primaries (and white point for P3).
-///
-/// Coordinates are in the SEI's 0.00002 units. Returns `None` for an unrecognised primary set.
+/// `None` if the primaries aren't a known gamut's.
 pub fn gamut_name(md: &MasteringDisplay) -> Option<&'static str> {
     // Standard mastering-display primaries in SEI units, as [green, blue, red] x/y.
     const TOL: u16 = 50; // ~0.001 chromaticity
@@ -101,7 +91,7 @@ pub fn gamut_name(md: &MasteringDisplay) -> Option<&'static str> {
         return Some("BT.709");
     }
     if primaries_match(md, [13250, 34500], [7500, 3000], [34000, 16000], TOL) {
-        // P3 RGB primaries — the white point distinguishes Display P3 (D65) from DCI-P3.
+        // The white point distinguishes Display P3 (D65) from DCI-P3.
         if close(md.white_point_x, 15700, 80) && close(md.white_point_y, 17550, 80) {
             return Some("DCI-P3");
         }
@@ -137,7 +127,6 @@ mod tests {
     use super::*;
 
     fn p3_d65() -> MasteringDisplay {
-        // The real source's mastering display.
         MasteringDisplay {
             primaries_x: [13250, 7500, 34000],
             primaries_y: [34500, 3000, 16000],

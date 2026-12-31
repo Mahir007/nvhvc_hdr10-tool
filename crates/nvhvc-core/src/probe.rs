@@ -1,8 +1,3 @@
-//! Probing a source file for its HDR10 metadata via `ffprobe`.
-//!
-//! Reads the video stream's colour description and the first frame's HDR10 SEI side-data
-//! (mastering display + content light level), mapping ffmpeg's names to HEVC VUI/SEI integer codes.
-
 use std::path::Path;
 
 use serde_json::Value;
@@ -13,22 +8,17 @@ use crate::hevc::sei::{ContentLightLevel, MasteringDisplay};
 use crate::hevc::sps::VuiColorEdit;
 use crate::tools::{self, Tool};
 
-/// HDR10 metadata probed from a source, ready to inject into an encode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProbedHdr10 {
-    /// VUI colour description (primaries / transfer / matrix / range). `chroma_loc` is left `None`
-    /// so the encode's own chroma siting is preserved unless the caller overrides it.
+    /// `chroma_loc` is `None`, so the encode's own stays unless the caller sets one.
     pub color: VuiColorEdit,
-    /// Mastering display colour volume, if the source carried it.
     pub mastering_display: Option<MasteringDisplay>,
-    /// Content light level, if the source carried it (and it was non-zero).
+    /// Also `None` when the source's is 0/0.
     pub content_light_level: Option<ContentLightLevel>,
-    /// The source's chroma sample location (informational / for an explicit override).
     pub source_chroma_loc: Option<u32>,
 }
 
 impl ProbedHdr10 {
-    /// Bundles the probed values into the [`Hdr10Metadata`] consumed by the patcher.
     pub fn to_metadata(&self) -> Hdr10Metadata {
         Hdr10Metadata {
             color: self.color,
@@ -37,104 +27,76 @@ impl ProbedHdr10 {
         }
     }
 
-    /// Whether the stream carries *full* HDR10 signalling — i.e. a mastering-display SEI.
-    /// (PQ transfer alone doesn't count: an NVENC encode typically signals PQ in its VUI
-    /// while missing the SEI, and adding that SEI is this tool's whole job.)
+    /// PQ transfer alone doesn't count: an NVENC encode usually signals PQ in its VUI but has no
+    /// mastering-display SEI, which is what this tool adds.
     pub fn has_hdr10(&self) -> bool {
         self.mastering_display.is_some()
     }
 }
 
-/// Basic video-stream facts for display in a front-end (file cards and summaries).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VideoInfo {
-    /// Coded width in pixels.
     pub width: u32,
-    /// Coded height in pixels.
     pub height: u32,
-    /// Codec name as reported by ffprobe (e.g. `"hevc"`).
+    /// ffprobe's name, such as `"hevc"`.
     pub codec: String,
 }
 
-/// Probes `source` for HDR10 metadata using the given `ffprobe` executable.
 pub fn probe_hdr10(ffprobe: &Path, source: &Path) -> Result<ProbedHdr10> {
     parse_probe_json(&fetch_probe_json(ffprobe, source)?)
 }
 
-/// Probes `source` for HDR10 metadata *and* basic stream facts in one ffprobe call.
 pub fn probe_media(ffprobe: &Path, source: &Path) -> Result<(ProbedHdr10, VideoInfo)> {
     let json = fetch_probe_json(ffprobe, source)?;
     Ok((parse_probe_json(&json)?, parse_video_info(&json)?))
 }
 
-/// How a carried track gets into the MP4.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mp4Import {
-    /// MP4Box imports the track straight from the original container (bit-exact copy).
-    /// Only used for codecs with no raw bitstream form — GPAC's `#track` selection during a
-    /// multi-input assembly re-demuxes the whole container per track, which measured 8×
-    /// slower per track than importing an extracted raw file.
+    /// Only for codecs with no raw form. With several inputs, GPAC demuxes the whole container
+    /// again for each `#track`, which took 8 times as long as importing an extracted file.
     AudioDirect,
-    /// Extracted to a raw bitstream file first (`ffmpeg -c copy -f <muxer>`), then imported.
-    /// A lossless stream copy: self-framing codecs (AC-3/E-AC-3/MP2/MP3) byte for byte, AAC
-    /// via ADTS framing that GPAC strips again on import.
+    /// Extracted to a raw file first, losslessly. AAC gets ADTS framing, which GPAC strips again.
     AudioRaw {
-        /// The ffmpeg muxer that writes the raw form.
         muxer: &'static str,
-        /// File extension GPAC recognises the raw form by.
+        /// The one GPAC recognises the raw form by.
         ext: &'static str,
     },
-    /// The DTS core substream is extracted losslessly first (`dca_core` bitstream filter) —
-    /// carries plain DTS as-is and the core of DTS-HD MA/HRA (the only part MP4 can hold).
+    /// DTS-HD MA/HRA keeps only its core, the part MP4 can hold.
     AudioDtsCore,
-    /// Text subtitle, extracted to SRT (ASS/SSA lose styling) and imported as native tx3g.
+    /// Imported as tx3g. ASS and SSA lose their styling.
     TextSub,
 }
 
-/// One original track the MP4 remux carries over.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mp4Track {
-    /// Absolute ffprobe stream index in the original file.
+    /// ffprobe's index in the original file.
     pub index: u64,
-    /// Friendly codec name for the result summary (e.g. `"Opus"`, `"DTS"`).
+    /// For the summary, such as `"Opus"`.
     pub codec: String,
-    /// How the track is carried.
     pub import: Mp4Import,
-    /// ISO 639 language, when the original tagged one (and it isn't `und`).
+    /// ISO 639. `None` for `und`.
     pub lang: Option<String>,
-    /// Track title/name, when the original had one.
     pub name: Option<String>,
 }
 
-/// Which of an encode's streams MP4 can carry, and what gets left behind.
-///
-/// MP4 holds far fewer track types than Matroska. Best effort, mirroring the "carbon copy"
-/// the Matroska remux does: compatible audio is copied bit-exact, DTS-HD carries its lossless
-/// core, text subtitles become native tx3g, an image attachment becomes cover art — and
-/// whatever has no MP4 mapping (PGS/VobSub, TrueHD, fonts) is listed in `dropped` so the
-/// front-ends can say so.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Mp4Plan {
-    /// Stream index of the video track being replaced (for its start-offset lookup).
-    pub video_index: Option<u64>,
-    /// The original video track's language, if tagged (re-applied to the patched video).
     pub video_lang: Option<String>,
-    /// The original video track's title, if any.
     pub video_name: Option<String>,
-    /// Every carried track, in original order.
+    /// In their original order.
     pub tracks: Vec<Mp4Track>,
-    /// Stream index + file extension of an image attachment to carry as MP4 cover art.
+    /// Stream index and file extension of the image to use as cover art.
     pub cover: Option<(u64, &'static str)>,
-    /// Number of chapter-style text data streams seen (MP4/MOV inputs expose their chapter
-    /// track this way). Not listed in `dropped` — chapters are carried via a chapter dump.
+    /// MP4 and MOV inputs show their chapter track as a data stream. Chapters are carried by a
+    /// dump, so it isn't in `dropped`.
     pub chapter_candidates: usize,
-    /// Human-readable notes on what the MP4 doesn't carry, e.g. `["2 PGS subtitles"]`.
+    /// Such as `["2 PGS subtitles"]`.
     pub dropped: Vec<String>,
 }
 
 impl Mp4Plan {
-    /// Summary of what the MP4 remux carries over, shaped like the Matroska track report so
-    /// front-end result screens work unchanged.
+    /// In the shape of the Matroska report, so the result screens can use either.
     pub fn tracks_summary(&self, video_track_id: u64) -> crate::timing::MkvTracks {
         crate::timing::MkvTracks {
             video_track_id,
@@ -156,7 +118,6 @@ impl Mp4Plan {
     }
 }
 
-/// Classifies `file`'s streams for an MP4 remux (see [`Mp4Plan`]).
 pub fn mp4_stream_plan(ffprobe: &Path, file: &Path) -> Result<Mp4Plan> {
     let stdout = tools::run_capture(
         ffprobe,
@@ -174,7 +135,6 @@ pub fn mp4_stream_plan(ffprobe: &Path, file: &Path) -> Result<Mp4Plan> {
     parse_mp4_plan(&serde_json::from_slice(&stdout)?)
 }
 
-/// Audio codecs MP4Box imports straight from the original container, with display names.
 fn mp4_audio_name(codec: &str) -> Option<&'static str> {
     match codec {
         "aac" => Some("AAC"),
@@ -189,9 +149,7 @@ fn mp4_audio_name(codec: &str) -> Option<&'static str> {
     }
 }
 
-/// The ffmpeg muxer + file extension for a lossless raw extraction of an MP4-compatible
-/// audio codec, when one exists. Codecs without a raw form (Opus/FLAC/ALAC) stay on the
-/// direct container import.
+/// The muxer and file extension. Opus, FLAC and ALAC have no raw form.
 fn raw_audio_format(codec: &str) -> Option<(&'static str, &'static str)> {
     match codec {
         "aac" => Some(("adts", "aac")),
@@ -203,7 +161,6 @@ fn raw_audio_format(codec: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// Text subtitle codecs that can be extracted to SRT and imported as tx3g.
 fn mp4_text_subtitle(codec: &str) -> bool {
     matches!(
         codec,
@@ -211,13 +168,11 @@ fn mp4_text_subtitle(codec: &str) -> bool {
     )
 }
 
-/// Image codecs an attachment/attached-pic stream may carry (→ MP4 cover art).
 fn image_codec(codec: &str, mimetype: Option<&str>) -> bool {
     matches!(codec, "mjpeg" | "jpeg" | "png" | "bmp" | "gif" | "webp")
         || mimetype.is_some_and(|m| m.starts_with("image/"))
 }
 
-/// A singular description for a stream MP4 can't hold ("PGS subtitle", "TrueHD audio track").
 fn dropped_description(codec_type: &str, codec: &str) -> String {
     match (codec_type, codec) {
         ("subtitle", "hdmv_pgs_subtitle") => "PGS subtitle".to_owned(),
@@ -232,7 +187,6 @@ fn dropped_description(codec_type: &str, codec: &str) -> String {
     }
 }
 
-/// Capitalized-ish codec name for descriptions ("vorbis" → "Vorbis").
 fn mkvish_name(codec: &str) -> String {
     let mut chars = codec.chars();
     match chars.next() {
@@ -241,7 +195,6 @@ fn mkvish_name(codec: &str) -> String {
     }
 }
 
-/// Parses an ffprobe all-streams document into an [`Mp4Plan`] (separated out for testing).
 fn parse_mp4_plan(json: &Value) -> Result<Mp4Plan> {
     let streams = json["streams"].as_array().ok_or(Error::Probe {
         what: "ffprobe streams",
@@ -280,11 +233,9 @@ fn parse_mp4_plan(json: &Value) -> Result<Mp4Plan> {
             // The first real video stream is replaced by the patched one; extras have no slot.
             "video" if !video_seen && !attached_pic => {
                 video_seen = true;
-                plan.video_index = Some(index);
                 plan.video_lang = lang.clone();
                 plan.video_name = name.clone();
             }
-            // Cover art: the first image attachment (or attached picture) is carried.
             "video" | "attachment" if image_codec(codec, mimetype) || attached_pic => {
                 if plan.cover.is_none() {
                     let ext = if codec == "png" || mimetype == Some("image/png") {
@@ -298,8 +249,7 @@ fn parse_mp4_plan(json: &Value) -> Result<Mp4Plan> {
                 }
             }
             "audio" if codec == "dts" => {
-                // Every DTS goes through lossless core extraction: identity for plain DTS,
-                // and the only MP4-compatible representation for DTS-HD MA/HRA.
+                // Core extraction leaves plain DTS as it is.
                 plan.tracks.push(track(Mp4Import::AudioDtsCore, "DTS"));
                 if profile.contains("HD") || profile.contains("MA") || profile.contains("X") {
                     dropped.push(format!("{profile} extension (its DTS core is carried)"));
@@ -325,8 +275,6 @@ fn parse_mp4_plan(json: &Value) -> Result<Mp4Plan> {
             "subtitle" if mp4_text_subtitle(codec) => {
                 plan.tracks.push(track(Mp4Import::TextSub, "tx3g"));
             }
-            // MP4/MOV inputs expose their chapter track as a text-ish data stream; chapters
-            // are carried via a chapter dump instead of a track copy, so don't report it.
             "data" if matches!(codec, "bin_data" | "mov_text" | "text") => {
                 plan.chapter_candidates += 1;
             }
@@ -354,9 +302,8 @@ fn parse_mp4_plan(json: &Value) -> Result<Mp4Plan> {
     Ok(plan)
 }
 
-/// The finished MP4's real track IDs for its video/audio/subtitle streams, in stream order —
-/// aligned with the assembly's `-add` order. Chapter/data tracks are skipped. Needed because
-/// GPAC's track-ID assignment is not the `-add` order.
+/// In stream order, without chapter and data tracks. GPAC doesn't number tracks in `-add` order, so
+/// they have to be read back.
 pub fn mp4_track_ids(ffprobe: &Path, file: &Path) -> Result<Vec<u64>> {
     let stdout = tools::run_capture(
         ffprobe,
@@ -391,21 +338,16 @@ pub fn mp4_track_ids(ffprobe: &Path, file: &Path) -> Result<Vec<u64>> {
         .collect())
 }
 
-/// The first/last presentation extent of every stream in `file`, in milliseconds.
-///
-/// One full packet pass; used to re-apply each track's original start offset in the MP4
-/// (MP4Box rebases every imported track to zero) and to size its edit list.
+/// MP4Box moves every imported track to zero, so these give each one its start offset back and size
+/// its edit list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StreamSpan {
-    /// Absolute ffprobe stream index.
     pub index: u64,
-    /// Earliest packet PTS, ms.
     pub start_ms: f64,
-    /// Latest packet end (PTS + duration), ms.
+    /// The latest packet's PTS plus its duration.
     pub end_ms: f64,
 }
 
-/// Scans `file` once and returns each stream's [`StreamSpan`].
 pub fn stream_spans(ffprobe: &Path, file: &Path) -> Result<Vec<StreamSpan>> {
     let stdout = tools::run_capture(
         ffprobe,
@@ -423,7 +365,6 @@ pub fn stream_spans(ffprobe: &Path, file: &Path) -> Result<Vec<StreamSpan>> {
     parse_stream_spans(&serde_json::from_slice(&stdout)?)
 }
 
-/// Parses the packet document into per-stream spans (separated out for testing).
 fn parse_stream_spans(json: &Value) -> Result<Vec<StreamSpan>> {
     let packets = json["packets"].as_array().ok_or(Error::Probe {
         what: "ffprobe packets",
@@ -457,7 +398,6 @@ fn parse_stream_spans(json: &Value) -> Result<Vec<StreamSpan>> {
     Ok(spans)
 }
 
-/// Runs ffprobe on `source` and returns the parsed JSON document.
 fn fetch_probe_json(ffprobe: &Path, source: &Path) -> Result<Value> {
     let src = source.to_str().ok_or_else(|| Error::Probe {
         what: "source path",
@@ -483,7 +423,6 @@ fn fetch_probe_json(ffprobe: &Path, source: &Path) -> Result<Value> {
     Ok(serde_json::from_slice(&stdout)?)
 }
 
-/// Parses an `ffprobe -print_format json` document (separated out for testing).
 fn parse_probe_json(json: &Value) -> Result<ProbedHdr10> {
     let stream = json["streams"].get(0).ok_or_else(|| Error::Probe {
         what: "ffprobe JSON",
@@ -526,7 +465,6 @@ fn parse_probe_json(json: &Value) -> Result<ProbedHdr10> {
     })
 }
 
-/// Parses the video stream's basic facts out of the same ffprobe JSON document.
 fn parse_video_info(json: &Value) -> Result<VideoInfo> {
     let stream = json["streams"].get(0).ok_or_else(|| Error::Probe {
         what: "ffprobe JSON",
@@ -539,7 +477,7 @@ fn parse_video_info(json: &Value) -> Result<VideoInfo> {
     })
 }
 
-/// Numerator of an `ffprobe` fraction string like `"34000/50000"` (the raw SEI integer value).
+/// The raw SEI value, the numerator of a fraction such as `"34000/50000"`.
 fn frac_num(sd: &Value, key: &str) -> Option<u64> {
     let s = sd[key].as_str()?;
     s.split('/').next()?.trim().parse::<u64>().ok()
@@ -573,7 +511,7 @@ fn parse_cll(sd: &Value) -> Option<ContentLightLevel> {
     };
     let max_content = field("max_content")?;
     let max_average = field("max_average")?;
-    // 0/0 means "unknown" — treat as absent rather than writing a meaningless SEI.
+    // 0/0 means unknown.
     if max_content == 0 && max_average == 0 {
         return None;
     }
@@ -583,7 +521,6 @@ fn parse_cll(sd: &Value) -> Option<ContentLightLevel> {
     })
 }
 
-/// Falls back to parsing a bare integer, else `unspecified` (2).
 fn numeric_or(name: Option<&str>, unspecified: u8) -> u8 {
     name.and_then(|s| s.parse::<u8>().ok())
         .unwrap_or(unspecified)
@@ -748,7 +685,7 @@ mod tests {
 
     #[test]
     fn mp4_plan_classifies_streams() {
-        // Mirrors the user's real encode shape: HEVC + Opus + text and image subs + a font.
+        // HEVC, Opus, text and image subtitles, and a font.
         let json: Value = serde_json::from_str(
             r#"{"streams":[
                 {"index":0,"codec_type":"video","codec_name":"hevc",
@@ -800,7 +737,6 @@ mod tests {
         assert_eq!(plan.tracks[0].import, Mp4Import::AudioDtsCore);
         assert_eq!(plan.tracks[1].import, Mp4Import::AudioDtsCore);
         assert_eq!(plan.tracks[2].codec, "AC-3");
-        // Self-framing codecs are extracted raw for the import (see Mp4Import::AudioRaw).
         assert_eq!(
             plan.tracks[2].import,
             Mp4Import::AudioRaw {

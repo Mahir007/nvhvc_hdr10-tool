@@ -1,10 +1,5 @@
-//! The libadwaita application: window chrome (header bar, page dots), the three-stage
-//! wizard in a `GtkStack`, and the async glue to the core pipeline.
-//!
-//! Rendering model: state lives in [`Ctx`]; after every change a handler calls
-//! [`render`], which rebuilds the visible stage's content and footer from scratch.
-//! That keeps the UI a pure function of state (no partial-update bugs) and is cheap
-//! at this widget count.
+//! State lives in [`Ctx`]. Every change calls [`render`], which rebuilds the visible stage, so
+//! widgets never need a partial update.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -23,7 +18,6 @@ use crate::{css, prefs, stages};
 
 const APP_ID: &str = "io.github.Mahir007.NvhvcHdr10Tool";
 
-/// Widgets that live for the whole session plus the mutable wizard state.
 pub struct Ctx {
     pub state: RefCell<AppState>,
     pub window: adw::ApplicationWindow,
@@ -33,12 +27,10 @@ pub struct Ctx {
     pub stack: gtk::Stack,
     pub pages: [gtk::Box; 3],
     pub footer: gtk::Box,
-    /// The live processing view, kept across progress updates so its spinner
-    /// animation isn't restarted by every stage change.
+    /// Kept across progress updates, so the spinner doesn't restart.
     pub processing_ui: RefCell<Option<stages::ProcessingUi>>,
 }
 
-/// Builds the application and runs the GTK main loop.
 pub fn run() -> glib::ExitCode {
     let app = adw::Application::builder().application_id(APP_ID).build();
     app.connect_startup(|_| {
@@ -65,25 +57,18 @@ fn load_css() {
     }
 }
 
-/// Icons the stock theme lacks, written to the cache dir and added as an (unthemed)
-/// icon search path. Monochrome `-symbolic` SVGs recolor with the theme like any other.
+/// Icons the stock theme lacks. `-symbolic` SVGs recolour with the theme.
 fn install_bundled_icons() {
-    // Stage-2 drop-zone glyph: the GNOME icon-library "extract" (an arrow rising out of a
-    // rounded tray; SVG kept in scratch/). Bundled as a plain file on the unthemed search
-    // path; the library ships it via gresource, but we don't need that packaging here.
+    // "extract" from the GNOME icon library.
     const EXTRACT_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" height="16px" viewBox="0 0 16 16" width="16px"><path d="m 8.011719 0.0117188 c -0.253907 0 -0.511719 0.0976562 -0.707031 0.2929692 l -2 2 c -0.183594 0.1875 -0.289063 0.441406 -0.285157 0.707031 h -0.007812 v 1 l 1.988281 0.011719 v 7 c 0 0.550781 0.449219 1 1 1 s 1 -0.449219 1 -1 v -7 l 2.011719 -0.015626 v -1 h -0.003907 c 0 -0.261718 -0.101562 -0.515624 -0.289062 -0.707031 l -2 -2 c -0.195312 -0.191406 -0.449219 -0.2929685 -0.707031 -0.2929685 z m -4.011719 7.0117192 c -1.644531 0 -3 1.355468 -3 3 v 3 c 0 1.644531 1.355469 3 3 3 h 8 c 1.644531 0 3 -1.355469 3 -3 v -3 c 0 -1.644532 -1.355469 -3 -3 -3 h -2 v 2 h 2 c 0.5625 0 1 0.4375 1 1 v 3 c 0 0.5625 -0.4375 1 -1 1 h -8 c -0.5625 0 -1 -0.4375 -1 -1 v -3 c 0 -0.5625 0.4375 -1 1 -1 h 2 v -2 z m 0 0" fill="#222222"/></svg>"##;
 
-    // Stage-2 encode-card glyph: the GNOME icon-library "video-reel2" (film frame with a play
-    // button, full-bleed variant; SVG kept in scratch/).
+    // "video-reel2" from the GNOME icon library.
     const REEL2_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" height="16px" viewBox="0 0 16 16" width="16px"><g fill="#222222"><path d="m 0 0 v 16 h 2 v -2 h 12 v 2 h 2 v -16 h -2 v 2 h -12 v -2 z m 2 4 h 12 v 8 h -12 z m 0 0"/><path d="m 7 5 c 0.195312 0 0.386719 0.058594 0.554688 0.167969 l 3 2 c 0.589843 0.394531 0.589843 1.269531 0 1.664062 l -3 2 c -0.167969 0.109375 -0.359376 0.167969 -0.554688 0.167969 c 0 0 -1.003906 0 -1 -1 v -4 c -0.003906 -1 1 -1 1 -1 z m 0 0"/></g></svg>"##;
 
-    // Stage-1 source glyph: the GNOME icon-library "video-reel" (a film box with a play
-    // button). Bundled as a plain file on the same unthemed search path as the upload glyph —
-    // the library ships it via gresource, but we don't need that packaging here.
+    // "video-reel" from the GNOME icon library.
     const REEL_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" height="16px" viewBox="0 0 16 16" width="16px"><g fill="#222222"><path d="m 0 0 v 15 h 2 v -1 h 12 v 1 h 2 v -15 h -2 v 1 h -12 v -1 z m 2 3 h 12 v 9 h -12 z m 0 0"/><path d="m 13 11 v -1 h -1 v 1 z m -9 0 v -1 h -1 v 1 z m 9 -2 v -1 h -1 v 1 z m -9 0 v -1 h -1 v 1 z m 9 -2 v -1 h -1 v 1 z m -9 0 v -1 h -1 v 1 z m 9 -2 v -1 h -1 v 1 z m -9 0 v -1 h -1 v 1 z m 0 0"/><path d="m 7 4.5 c 0.195312 0 0.386719 0.058594 0.554688 0.167969 l 3 2 c 0.589843 0.394531 0.589843 1.269531 0 1.664062 l -3 2 c -0.167969 0.109375 -0.359376 0.167969 -0.554688 0.167969 c 0 0 -1.003906 0 -1 -1 v -4 c -0.003906 -1 1 -1 1 -1 z m 0 0"/></g></svg>"##;
 
-    // Result-hero glyph: a three-sparkle "sparkles" mark, hand-drawn in the GNOME symbolic
-    // style (this icon-library revision doesn't ship one).
+    // Hand-drawn in the GNOME symbolic style, because the icon library has no sparkles.
     const SPARKLES_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" height="16px" viewBox="0 0 16 16" width="16px"><g fill="#222222"><path d="M 6 3.1 C 5.65 6.6 3.6 8.65 0.1 9 C 3.6 9.35 5.65 11.4 6 14.9 C 6.35 11.4 8.4 9.35 11.9 9 C 8.4 8.65 6.35 6.6 6 3.1 Z"/><path d="M 11.9 0.7 C 11.7 2.75 10.55 3.9 8.5 4.1 C 10.55 4.3 11.7 5.45 11.9 7.5 C 12.1 5.45 13.25 4.3 15.3 4.1 C 13.25 3.9 12.1 2.75 11.9 0.7 Z"/><path d="M 13.2 9.2 C 13.05 10.8 12.2 11.65 10.6 11.8 C 12.2 11.95 13.05 12.8 13.2 14.4 C 13.35 12.8 14.2 11.95 15.8 11.8 C 14.2 11.65 13.35 10.8 13.2 9.2 Z"/></g></svg>"##;
 
     let dir = glib::user_cache_dir().join("nvhvc-icons");
@@ -100,7 +85,6 @@ fn install_bundled_icons() {
 }
 
 fn build_ui(app: &adw::Application) {
-    // Restore the persisted theme before the window shows.
     apply_theme_setting(Settings::load().ui_theme.as_deref().unwrap_or("system"));
 
     let window = adw::ApplicationWindow::builder()
@@ -110,7 +94,6 @@ fn build_ui(app: &adw::Application) {
         .default_height(716)
         .build();
 
-    // --- Header bar ---
     let title = adw::WindowTitle::new("HDR10 Patcher", "Step 1 of 3");
     let back_btn = gtk::Button::from_icon_name("go-previous-symbolic");
     back_btn.set_tooltip_text(Some("Back"));
@@ -125,7 +108,6 @@ fn build_ui(app: &adw::Application) {
     header.pack_start(&back_btn);
     header.pack_end(&menu_btn);
 
-    // --- Page dots ---
     let dots_row = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(7)
@@ -145,7 +127,6 @@ fn build_ui(app: &adw::Application) {
     dots_center.set_hexpand(true);
     dots_wrap.append(&dots_center);
 
-    // --- Stage pages in a stack ---
     let stack = gtk::Stack::builder()
         .transition_type(gtk::StackTransitionType::SlideLeftRight)
         .transition_duration(220)
@@ -158,7 +139,6 @@ fn build_ui(app: &adw::Application) {
         page
     });
 
-    // --- Footer bar ---
     let footer = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     footer.add_css_class("footer-bar");
 
@@ -211,10 +191,7 @@ fn build_ui(app: &adw::Application) {
     window.present();
 }
 
-/// Rebuilds everything that depends on state: chrome, the visible page, the footer.
-///
-/// Exception: while the pipeline runs, the processing view is built once and then only
-/// *updated* per stage message, so its spinner animation runs uninterrupted.
+/// While the pipeline runs, the processing view is only updated, so its spinner keeps turning.
 pub fn render(ctx: &Rc<Ctx>) {
     let (stage, processing) = {
         let s = ctx.state.borrow();
@@ -255,7 +232,6 @@ pub fn render(ctx: &Rc<Ctx>) {
     }
     ctx.processing_ui.replace(None);
 
-    // Rebuild the visible page.
     while let Some(child) = page.first_child() {
         page.remove(&child);
     }
@@ -267,14 +243,12 @@ pub fn render(ctx: &Rc<Ctx>) {
     page.append(&body);
     ctx.stack.set_visible_child_name(&format!("stage{stage}"));
 
-    // Rebuild the footer.
     while let Some(child) = ctx.footer.first_child() {
         ctx.footer.remove(&child);
     }
     ctx.footer.set_visible(true);
     stages::build_footer(ctx, &ctx.footer);
 
-    // "Open Encode…" only makes sense once a source is picked.
     if let Some(app) = ctx.window.application()
         && let Some(action) = app.lookup_action("open-encode")
         && let Some(action) = action.downcast_ref::<gio::SimpleAction>()
@@ -283,11 +257,7 @@ pub fn render(ctx: &Rc<Ctx>) {
     }
 }
 
-// ===================== Application actions & exported menubar =====================
-
-/// Registers the application's `GAction`s and their accelerators.
-///
-/// These back both the in-window menu popover and the exported menubar (global menus).
+/// For both the in-window menu and the exported menubar.
 fn install_actions(app: &adw::Application, ctx: &Rc<Ctx>) {
     let add = |name: &str, accels: &[&str], f: Box<dyn Fn()>| {
         let action = gio::SimpleAction::new(name, None);
@@ -338,8 +308,8 @@ fn install_actions(app: &adw::Application, ctx: &Rc<Ctx>) {
                 prefs::show(&ctx.window, move |container| {
                     {
                         let mut st = ctx2.state.borrow_mut();
-                        // A new default also applies to the run in progress — unless the user
-                        // already picked an output file explicitly (their pick wins).
+                        // Applies to the current run too, unless the user has picked an output
+                        // file.
                         if st.output_user_chosen || st.container == container {
                             return;
                         }
@@ -374,7 +344,6 @@ fn install_actions(app: &adw::Application, ctx: &Rc<Ctx>) {
         add("quit", &["<Control>q"], Box::new(move || app.quit()));
     }
 
-    // Stateful radio action for the theme (System / Light / Dark).
     let initial = Settings::load().ui_theme.unwrap_or_else(|| "system".into());
     let theme = gio::SimpleAction::new_stateful(
         "theme",
@@ -393,9 +362,9 @@ fn install_actions(app: &adw::Application, ctx: &Rc<Ctx>) {
     app.add_action(&theme);
 }
 
-/// The menubar model. `AdwApplicationWindow` never draws it in-window; it exists so
-/// `GtkApplication` exports it over D-Bus (plus the `_GTK_MENUBAR_OBJECT_PATH` X11
-/// window properties), which desktop global menus — e.g. KDE Plasma's — pick up.
+/// `AdwApplicationWindow` doesn't draw it. `GtkApplication` exports it over D-Bus (and as the
+/// `_GTK_MENUBAR_OBJECT_PATH` X11 window property) for desktops with a global menu, such as KDE
+/// Plasma.
 fn build_menubar() -> gio::Menu {
     let file = gio::Menu::new();
     file.append(Some("Open Source…"), Some("app.open-source"));
@@ -422,8 +391,7 @@ fn build_menubar() -> gio::Menu {
     menubar
 }
 
-/// The keyboard-shortcuts dialog (native `AdwShortcutsDialog`; `GtkShortcutsWindow` is
-/// deprecated at GTK 4.18).
+/// `GtkShortcutsWindow` is deprecated since GTK 4.18.
 fn show_shortcuts(window: &adw::ApplicationWindow) {
     let files = adw::ShortcutsSection::new(Some("Files"));
     files.add(adw::ShortcutsItem::new("Open source", "<Control>o"));
@@ -444,7 +412,6 @@ fn show_shortcuts(window: &adw::ApplicationWindow) {
     dialog.present(Some(window));
 }
 
-/// Opens the project page (the closest thing to online help).
 fn show_help(window: &adw::ApplicationWindow) {
     gtk::UriLauncher::new("https://github.com/Mahir007/nvhvc_hdr10-tool").launch(
         Some(window),
@@ -453,14 +420,11 @@ fn show_help(window: &adw::ApplicationWindow) {
     );
 }
 
-// ===================== App menu (theme circles + entries) =====================
-
 fn build_app_menu(ctx: &Rc<Ctx>) -> gtk::Popover {
     let popover = gtk::Popover::new();
     let root = gtk::Box::new(gtk::Orientation::Vertical, 2);
     root.set_width_request(230);
 
-    // Theme selector circles with a check badge on the selected one (per the mockup).
     let circles = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(18)
@@ -509,8 +473,7 @@ fn build_app_menu(ctx: &Rc<Ctx>) -> gtk::Popover {
         let all = all.clone();
         let window = ctx.window.clone();
         move || {
-            // Read the current theme from the in-memory `theme` action state (its single source
-            // of truth), not by re-reading settings.json off disk on every menu open / click.
+            // The action's state, so settings.json isn't read each time the menu opens.
             let current = window
                 .application()
                 .and_then(|a| a.lookup_action("theme"))
@@ -533,7 +496,7 @@ fn build_app_menu(ctx: &Rc<Ctx>) -> gtk::Popover {
         let mode = c.mode;
         let sync = sync.clone();
         c.button.connect_clicked(move |_| {
-            // Route through the app action so the exported menubar radio stays in sync.
+            // Through the app action, so the exported menubar's radio item stays in sync.
             let _ = gtk::prelude::WidgetExt::activate_action(
                 &window,
                 "app.theme",
@@ -543,14 +506,13 @@ fn build_app_menu(ctx: &Rc<Ctx>) -> gtk::Popover {
         });
     }
     {
-        // Theme may also change from the (global) menubar — refresh whenever we open.
+        // The menubar can change the theme too, so this refreshes on every open.
         let sync = sync.clone();
         popover.connect_show(move |_| sync());
     }
     root.append(&circles);
     root.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
 
-    // Menu rows: icon + label, activating the shared app actions.
     let entry = |icon: &str, label: &str, action: &'static str| -> gtk::Button {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 11);
         row.set_halign(gtk::Align::Start);
@@ -571,8 +533,7 @@ fn build_app_menu(ctx: &Rc<Ctx>) -> gtk::Popover {
         });
         b
     };
-    // No "Keyboard Shortcuts" row — it's too minor to earn a menu slot. The shortcuts
-    // themselves (incl. Ctrl+? to open the shortcuts dialog) still work.
+    // No row for the keyboard shortcuts, which are too minor for a menu slot. Ctrl+? opens them.
     root.append(&entry(
         "emblem-system-symbolic",
         "Preferences",
@@ -609,9 +570,7 @@ fn show_about(window: &adw::ApplicationWindow) {
     about.present(Some(window));
 }
 
-/// Runs the pipeline, first asking about overwriting an existing output file the user
-/// didn't pick themselves (the save dialog warns for manual choices; the auto-derived
-/// default name gets this dialog instead).
+/// Asks before overwriting a file the user didn't pick in the save dialog, which already warns.
 pub fn confirm_and_run(ctx: &Rc<Ctx>) {
     let pending_overwrite = {
         let s = ctx.state.borrow();
@@ -633,9 +592,8 @@ pub fn confirm_and_run(ctx: &Rc<Ctx>) {
         .heading(format!("Replace “{name}”?"))
         .body("A file with this name already exists.\nReplacing it will overwrite its contents.")
         .build();
-    // Replace is added first so it sits on the LEFT (destructive, red) — deliberately not
-    // under the pointer's default resting spot. Cancel stays the default/close response so
-    // Enter and Esc both cancel safely.
+    // Replace goes on the left, away from where the pointer usually rests. Cancel stays the default
+    // and close response, so Enter and Esc both cancel.
     dialog.add_responses(&[("replace", "Replace"), ("cancel", "Cancel")]);
     dialog.set_response_appearance("replace", adw::ResponseAppearance::Destructive);
     dialog.set_default_response(Some("cancel"));
@@ -651,9 +609,6 @@ pub fn confirm_and_run(ctx: &Rc<Ctx>) {
     dialog.present(Some(&ctx.window));
 }
 
-// ===================== Async: probing & the pipeline =====================
-
-/// Kicks off a background ffprobe of `path` for the source (`is_source`) or encode slot.
 pub fn start_probe(ctx: &Rc<Ctx>, path: PathBuf, is_source: bool) {
     let seq = {
         let mut s = ctx.state.borrow_mut();
@@ -662,15 +617,14 @@ pub fn start_probe(ctx: &Rc<Ctx>, path: PathBuf, is_source: bool) {
             s.src_probing = true;
             s.src_error = None;
             s.source = None;
-            // New source invalidates edits made against the old one.
+            // The edits were made against the old source.
             s.overrides = None;
             s.editing = None;
         } else {
             s.enc_probing = true;
             s.enc_error = None;
             s.encode = None;
-            // Settings are re-read here so a default folder/suffix change in Preferences
-            // applies to the very next pick.
+            // Read again, so a change in Preferences applies to the next pick.
             let settings = Settings::load();
             s.output = Some(PathBuf::from(nvhvc_core::uimodel::default_output(
                 &path.display().to_string(),
@@ -736,7 +690,6 @@ pub fn start_probe(ctx: &Rc<Ctx>, path: PathBuf, is_source: bool) {
     });
 }
 
-/// Runs the pipeline on a worker thread with staged progress.
 pub fn start_run(ctx: &Rc<Ctx>) {
     let (source, encoded, output, metadata_override) = {
         let s = ctx.state.borrow();
@@ -752,7 +705,7 @@ pub fn start_run(ctx: &Rc<Ctx>) {
     }
     render(ctx);
 
-    // The outcome is boxed so the enum stays small (Progress is sent per pipeline stage).
+    // Boxed to keep the enum small, because Progress is sent for every stage.
     enum Msg {
         Progress(PipeStage),
         Done(Box<Result<RunOutcome, String>>),
@@ -781,8 +734,7 @@ pub fn start_run(ctx: &Rc<Ctx>) {
                 dropped_tracks: r.dropped_tracks,
             })
             .map_err(|e| e.to_string());
-        // Hold the finished state (checkmark + 100%) briefly so completion registers
-        // before the result screen replaces it.
+        // Shows the finished state for a moment before the result screen replaces it.
         if result.is_ok() {
             std::thread::sleep(std::time::Duration::from_millis(1500));
         }
@@ -820,8 +772,6 @@ pub fn start_run(ctx: &Rc<Ctx>) {
     });
 }
 
-/// Picks a source (or encode) file and starts its probe — the dialog title follows `is_source`.
-/// The app-level `open-source`/`open-encode` actions stay inline because they also set the stage.
 pub fn pick_and_probe(ctx: &Rc<Ctx>, is_source: bool) {
     let title = if is_source {
         "Choose HDR10 source"
@@ -833,9 +783,6 @@ pub fn pick_and_probe(ctx: &Rc<Ctx>, is_source: bool) {
     });
 }
 
-/// Opens a native file-open dialog (source/encode picks), showing only the video files the
-/// pipeline reads (one generic filter, not a per-container choice); `on_pick` receives the
-/// chosen path.
 pub fn pick_file(ctx: &Rc<Ctx>, title: &str, on_pick: impl Fn(&Rc<Ctx>, PathBuf) + 'static) {
     let videos = gtk::FileFilter::new();
     videos.set_name(Some("Video files (*.mkv, *.mp4)"));
@@ -861,14 +808,9 @@ pub fn pick_file(ctx: &Rc<Ctx>, title: &str, on_pick: impl Fn(&Rc<Ctx>, PathBuf)
     );
 }
 
-/// Opens the native save dialog for the output file, showing the video files the pipeline
-/// can write (.mkv / .mp4).
-///
-/// One combined filter, not one per container: GTK's FileDialog never reports which filter
-/// the user picked and never rewrites the typed name, so per-container filters just sat
-/// there lying next to a prefilled name whose extension didn't follow them. The file name's
-/// extension is the single per-file container switch (a foreign or missing extension is
-/// normalised to the current container by the caller).
+/// One filter for both containers. GTK's FileDialog doesn't report which filter the user picked or
+/// change the typed name, so a filter per container would contradict the name. The name's extension
+/// picks the container, and the caller replaces a missing or foreign one.
 pub fn pick_output(
     ctx: &Rc<Ctx>,
     initial_name: Option<&str>,
@@ -901,8 +843,7 @@ pub fn pick_output(
     );
 }
 
-/// The tools the current wizard inputs require that aren't available — surfaced on stage 2
-/// (banner + disabled Patch button) so a missing tool never gets discovered mid-run.
+/// Shown on stage 2, so a missing tool isn't discovered mid-run.
 pub fn missing_tools(s: &AppState) -> Vec<Tool> {
     let Some(enc) = &s.encode else {
         return Vec::new();
@@ -914,7 +855,6 @@ pub fn missing_tools(s: &AppState) -> Vec<Tool> {
         .collect()
 }
 
-/// Attaches a file drag-and-drop target to `widget`.
 pub fn attach_file_drop(
     ctx: &Rc<Ctx>,
     widget: &impl IsA<gtk::Widget>,
@@ -934,13 +874,11 @@ pub fn attach_file_drop(
     widget.add_controller(drop);
 }
 
-/// Opens a file with the default handler (plays the output).
 pub fn launch_file(window: &adw::ApplicationWindow, path: &std::path::Path) {
     let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(path)));
     launcher.launch(Some(window), gio::Cancellable::NONE, |_| {});
 }
 
-/// Reveals a file in the file manager.
 pub fn open_containing_folder(window: &adw::ApplicationWindow, path: &std::path::Path) {
     let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(path)));
     launcher.open_containing_folder(Some(window), gio::Cancellable::NONE, |_| {});

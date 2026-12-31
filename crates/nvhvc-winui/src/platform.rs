@@ -1,6 +1,3 @@
-//! Windows-side helpers: how the exe was started, native file dialogs, Explorer, the system
-//! accent colour and the Esc key.
-
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -24,10 +21,9 @@ use windows_reactor::Color;
 use crate::model::Container;
 use crate::palette::Accent;
 
-/// Whether nvhvc.exe was started outside a terminal: from Explorer, the Start menu or a shortcut.
-/// Its manifest asks Windows 11 24H2 and later not to give such a start a console, so there is
-/// none. Older Windows gives it a console of its own, which is released here so its window closes.
-/// Started from a terminal, the process shares the terminal's console with the shell.
+/// nvhvc.exe's manifest asks Windows 11 24H2 and later not to give a start from Explorer, the Start
+/// menu or a shortcut a console. Older Windows gives it one, which is released here so its window
+/// closes. Started from a terminal, the process shares the console with the shell.
 pub fn started_outside_terminal() -> bool {
     let mut processes = [0u32; 2];
     match unsafe { GetConsoleProcessList(&mut processes) } {
@@ -40,9 +36,7 @@ pub fn started_outside_terminal() -> bool {
     }
 }
 
-/// Shows a native Open file dialog (source/encode picks), showing only the video files the
-/// pipeline reads (one generic filter, not a per-container choice). Returns the chosen path,
-/// or `None` if cancelled.
+/// `None` if cancelled.
 pub fn pick_file() -> Option<String> {
     unsafe {
         let dialog: IFileDialog =
@@ -56,19 +50,18 @@ pub fn pick_file() -> Option<String> {
     }
 }
 
-/// Shows the native Save dialog for the output file, offering only the containers the
-/// pipeline can write (.mkv / .mp4). The preselected type follows the wizard's current
-/// container, and the dialog appends the matching extension to a typed bare name.
+/// The selected type follows `container`, and the dialog adds its extension to a bare name. `None`
+/// if cancelled.
 pub fn pick_save_file(container: Container, initial: Option<&str>) -> Option<String> {
     unsafe {
         let dialog: IFileDialog =
             CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        // Prefill the name the wizard already shows on the output card (mirrors GTK).
+        // The name on the output card.
         if let Some(name) = initial {
             let name = HSTRING::from(name);
             let _ = dialog.SetFileName(PCWSTR(name.as_ptr()));
         }
-        // Same order as `Container::ALL`; the type index below is 1-based.
+        // In `Container::ALL`'s order. The type index below counts from 1.
         let types = [
             COMDLG_FILTERSPEC {
                 pszName: w!("Matroska video"),
@@ -90,7 +83,7 @@ pub fn pick_save_file(container: Container, initial: Option<&str>) -> Option<Str
     }
 }
 
-/// Shows a native folder picker; returns the chosen folder, or `None` if cancelled.
+/// `None` if cancelled.
 pub fn pick_folder() -> Option<String> {
     unsafe {
         let dialog: IFileDialog =
@@ -101,14 +94,15 @@ pub fn pick_folder() -> Option<String> {
     }
 }
 
-/// Runs a common-item dialog, modal to the app window, and extracts the picked filesystem path.
+/// Modal to the app window.
 ///
 /// # Safety
-/// Must be called on the UI thread (every caller runs from `Component::update`).
+///
+/// Call it on the UI thread. Every caller runs from `Component::update`.
 unsafe fn show_dialog(dialog: &IFileDialog) -> Option<String> {
     unsafe {
-        // The app window is the active one when a click opened the dialog. Owning the dialog
-        // keeps the window disabled until it closes.
+        // The active window is the app's, because a click opened the dialog. Owning the dialog
+        // keeps it disabled until the dialog closes.
         let owner = GetActiveWindow();
         let owner = (owner != HWND::default()).then_some(owner);
         // `Show` returns an error when the user cancels.
@@ -124,16 +118,12 @@ unsafe fn show_dialog(dialog: &IFileDialog) -> Option<String> {
     }
 }
 
-/// Opens a file with its default handler (e.g. plays the output video).
 pub fn open_path(path: &str) {
     let _ = std::process::Command::new("explorer").arg(path).spawn();
 }
 
-/// Opens Explorer with the file selected.
-///
-/// The argument must be passed raw: std quotes an argument containing spaces as one token
-/// (`"/select,C:\out dir\x.mp4"`), which Explorer misparses and silently falls back to
-/// opening the Documents folder. The path itself is quoted, the `/select,` switch is not.
+/// The argument is passed raw. std would quote the switch together with a path that has spaces
+/// (`"/select,C:\out dir\x.mp4"`), which Explorer misreads, opening Documents instead.
 pub fn reveal_in_folder(path: &str) {
     use std::os::windows::process::CommandExt;
     let _ = std::process::Command::new("explorer")
@@ -141,7 +131,7 @@ pub fn reveal_in_folder(path: &str) {
         .spawn();
 }
 
-/// The system accent shades, or Windows' default blue if they can't be read.
+/// Windows' default blue if they can't be read.
 pub fn accent() -> Accent {
     let read = || -> windows::core::Result<Accent> {
         let settings = UISettings::new()?;
@@ -160,15 +150,14 @@ pub fn accent() -> Accent {
     read().unwrap_or_default()
 }
 
-/// Whether Windows is in dark app mode (its app background colour is black then).
+/// Windows' app background colour is black in dark mode.
 pub fn system_is_dark() -> bool {
     UISettings::new()
         .and_then(|settings| settings.GetColorValue(UIColorType::Background))
         .is_ok_and(|c| c.R < 128)
 }
 
-/// Calls `notify` on a worker thread whenever the system colours change (accent, light/dark
-/// mode). The subscription lasts as long as the returned object lives.
+/// Runs `notify` on a worker thread. The subscription lasts as long as the returned object.
 pub fn watch_colours(notify: impl Fn() + Send + 'static) -> Option<UISettings> {
     let settings = UISettings::new().ok()?;
     settings
@@ -184,10 +173,9 @@ pub fn watch_colours(notify: impl Fn() + Send + 'static) -> Option<UISettings> {
 static FILE_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
 static ON_ESCAPE: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
-/// Calls `notify` each time Esc is pressed in the app's window. Call once, on the UI thread.
-///
-/// reactor 0.100 has no key events and its accelerators have no Escape, so this is a message
-/// hook. It is on the UI thread only, not system-wide, and lasts until the thread exits.
+/// reactor 0.100 has no key events and its accelerators have no Escape, so this is a message hook.
+/// It's on the UI thread only, not system-wide, and lasts until the thread exits. Call it once, on
+/// the UI thread.
 pub fn watch_escape(notify: impl Fn() + Send + Sync + 'static) {
     if ON_ESCAPE.set(Box::new(notify)).is_ok() {
         // SAFETY: `message_proc` is a valid hook procedure for the life of the process.

@@ -1,8 +1,4 @@
-//! Presentation model shared by the GUI front-ends: the editable HDR10 metadata rows,
-//! friendly value formatting, and small file/path helpers.
-//!
-//! This is pure logic (no UI toolkit types) so the WinUI and GTK front-ends can share
-//! one implementation of "what the five metadata rows are and how editing them works".
+//! No UI toolkit types, so the WinUI and GTK apps can share it.
 
 use std::path::Path;
 
@@ -12,7 +8,6 @@ use crate::naming;
 use crate::pipeline::Container;
 use crate::tools::{Tool, Toolset};
 
-/// The five editable metadata rows of the source stage.
 pub const META_ROWS: [&str; 5] = [
     "Colour signalling",
     "Signal range",
@@ -21,27 +16,24 @@ pub const META_ROWS: [&str; 5] = [
     "Content light level",
 ];
 
-/// Combo options: HEVC codes offered per enum field (a practical shortlist).
+/// A practical shortlist of the HEVC codes.
 pub const PRIMARIES_OPTS: [u8; 6] = [1, 6, 9, 11, 12, 2];
 pub const TRANSFER_OPTS: [u8; 8] = [1, 6, 13, 14, 15, 16, 18, 2];
 pub const MATRIX_OPTS: [u8; 6] = [0, 1, 6, 9, 10, 2];
 
-/// `"9 · BT.2020"`-style option label.
 pub fn code_label(code: u8, name: &str) -> String {
     format!("{code} · {name}")
 }
 
-/// Flat, editable copy of the effective metadata while a row editor is open.
-///
-/// Mastering-display and content-light-level values are flattened to zeros when absent;
-/// on apply, a CLL of `0/0` maps back to "not signalled" (matching the SEI convention).
+/// Mastering display and content light level are zeros when absent. Applying a content light level
+/// of 0/0 makes it absent again.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Draft {
     pub primaries: u8,
     pub transfer: u8,
     pub matrix: u8,
     pub full_range: bool,
-    // Mastering display (green, blue, red, white — 0.00002 units).
+    // Mastering display: green, blue, red and white, in units of 0.00002.
     pub gx: u16,
     pub gy: u16,
     pub bx: u16,
@@ -91,7 +83,6 @@ impl Draft {
         }
     }
 
-    /// Merges this draft's fields for `row` into `base`, returning the new metadata.
     pub fn apply_row(&self, row: usize, mut base: Hdr10Metadata) -> Hdr10Metadata {
         match row {
             0 => {
@@ -139,7 +130,6 @@ impl Draft {
     }
 }
 
-/// The display value of a metadata row.
 pub fn row_value(row: usize, m: &Hdr10Metadata) -> String {
     match row {
         0 => format!(
@@ -168,7 +158,6 @@ pub fn row_value(row: usize, m: &Hdr10Metadata) -> String {
     }
 }
 
-/// Whether a row's fields differ between the effective and the detected metadata.
 pub fn row_overridden(row: usize, effective: &Hdr10Metadata, detected: &Hdr10Metadata) -> bool {
     match row {
         0 => {
@@ -202,7 +191,7 @@ pub fn row_overridden(row: usize, effective: &Hdr10Metadata, detected: &Hdr10Met
     }
 }
 
-/// One-line friendly colour summary, e.g. `"BT.2020 · PQ · Display P3 · 4000 nits"`.
+/// Such as `"BT.2020 · PQ · Display P3 · 4000 nits"`.
 pub fn colour_summary(m: &Hdr10Metadata) -> String {
     let mut parts = vec![
         naming::primaries_name(m.color.colour_primaries).to_owned(),
@@ -215,7 +204,6 @@ pub fn colour_summary(m: &Hdr10Metadata) -> String {
     parts.join(" · ")
 }
 
-/// Shorter transfer names for one-line summaries.
 fn short_transfer(code: u8) -> &'static str {
     match code {
         16 => "PQ",
@@ -224,7 +212,7 @@ fn short_transfer(code: u8) -> &'static str {
     }
 }
 
-/// `"11 · Opus + 9 subtitles"`-style summary of the tracks a remux carried over.
+/// Such as `"11 · Opus + 9 subtitles"`.
 pub fn tracks_line(tracks: &crate::timing::MkvTracks) -> String {
     // Collapse repeated audio codecs: ["AAC", "AAC"] → "2× AAC".
     let mut seen: Vec<(String, usize)> = Vec::new();
@@ -241,9 +229,8 @@ pub fn tracks_line(tracks: &crate::timing::MkvTracks) -> String {
             if tracks.total == 1 { "" } else { "s" }
         );
     }
-    // The result rows render this on a single line with no ellipsis to fall back on (a full
-    // 6-codec list broke the WinUI summary layout), so a long list is summarised: keep the
-    // first codecs and fold the rest into "N more audio", shrinking until the line fits.
+    // The result screens show this on one line that can't ellipsize, and six codecs broke the WinUI
+    // layout. So a long list keeps the first codecs and folds the rest into "N more audio".
     let line = |kept: usize| {
         let mut parts: Vec<String> = seen[..kept]
             .iter()
@@ -277,7 +264,6 @@ pub fn tracks_line(tracks: &crate::timing::MkvTracks) -> String {
     s
 }
 
-/// `"518 MB"`-style file size.
 pub fn human_size(bytes: u64) -> String {
     const MB: f64 = 1024.0 * 1024.0;
     let mb = bytes as f64 / MB;
@@ -288,7 +274,6 @@ pub fn human_size(bytes: u64) -> String {
     }
 }
 
-/// File name portion of a path (for card titles).
 pub fn file_name(path: &str) -> String {
     Path::new(path)
         .file_name()
@@ -296,19 +281,16 @@ pub fn file_name(path: &str) -> String {
         .unwrap_or_else(|| path.to_owned())
 }
 
-/// Longest a displayed path gets before [`compact_path`] collapses its middle.
 const COMPACT_PATH_MAX: usize = 48;
 
-/// Display-compacted path for file cards: the home directory becomes `~`, and anything still
-/// longer than [`COMPACT_PATH_MAX`] keeps only the first component and the last directory + file
-/// (`~\…\scratch\source.mkv`). Purely cosmetic — never feed the result back to the filesystem.
+/// The home folder becomes `~`, and a path longer than [`COMPACT_PATH_MAX`] keeps its first
+/// component, last folder and file name (`~\…\scratch\source.mkv`). For display only.
 pub fn compact_path(path: &str) -> String {
     let home = directories::BaseDirs::new().map(|b| b.home_dir().display().to_string());
     compact_path_impl(path, home.as_deref())
 }
 
 fn compact_path_impl(path: &str, home: Option<&str>) -> String {
-    // The separator the path itself uses (pickers hand us native paths).
     let sep = if path.contains('\\') { '\\' } else { '/' };
     let mut p = path.to_owned();
     if let Some(h) = home {
@@ -336,14 +318,10 @@ fn compact_path_impl(path: &str, home: Option<&str>) -> String {
     }
 }
 
-/// The filename suffix auto-named outputs get when no custom one is configured.
 pub const DEFAULT_OUTPUT_SUFFIX: &str = " [HDR10]";
 
-/// Default output path for an encode: `<dir>/<stem><suffix>.<ext>`.
-///
-/// `out_dir` is the configured default output folder; `None` (or empty) puts the output next
-/// to the encode. `suffix` is the configured filename suffix, appended verbatim to the stem;
-/// `None` (or empty) means [`DEFAULT_OUTPUT_SUFFIX`].
+/// `None` or empty is the encode's folder for `out_dir`, and [`DEFAULT_OUTPUT_SUFFIX`] for
+/// `suffix`.
 pub fn default_output(
     encode: &str,
     container: Container,
@@ -368,14 +346,9 @@ pub fn default_output(
     }
 }
 
-/// Reconciles a save-dialog pick with the wizard's container selection.
-///
-/// A `.mkv`/`.mp4` pick wins — the container follows the file name. Any other (or missing)
-/// extension keeps the current container and rewrites the extension to match, so the output
-/// is always something the pipeline can write. Returns the normalized path, the possibly
-/// updated container, and whether the path was rewritten (a rewritten path may collide with
-/// an existing file the save dialog never warned about, so the caller should re-confirm
-/// overwrites for it).
+/// A `.mkv` or `.mp4` pick changes the container. Any other extension is replaced with the current
+/// container's. Returns the path, the container and whether the path was rewritten: the save dialog
+/// hasn't warned about overwriting a rewritten path, so the caller has to.
 pub fn normalize_output_pick(picked: &str, container: Container) -> (String, Container, bool) {
     match Container::from_path(Path::new(picked)) {
         Some(c) => (picked.to_owned(), c, false),
@@ -389,8 +362,8 @@ pub fn normalize_output_pick(picked: &str, container: Container) -> (String, Con
     }
 }
 
-/// The note under the default-container preference while MP4Box is missing. It replaces the
-/// Save as hint. A saved MP4 default gets its own wording: there is nothing to switch to.
+/// Replaces the Save as hint while MP4Box is missing. A saved MP4 default gets its own wording:
+/// there is nothing to switch to.
 pub fn container_pref_note(tools: &Toolset, current: Container) -> Option<&'static str> {
     if tools.has(Tool::Mp4box) {
         None
@@ -401,8 +374,8 @@ pub fn container_pref_note(tools: &Toolset, current: Container) -> Option<&'stat
     }
 }
 
-/// Whether the default-container preference can be changed. Without MP4Box it locks on
-/// Matroska. A saved MP4 default stays changeable, so the user can switch away from it.
+/// Without MP4Box it locks on Matroska. A saved MP4 default stays changeable, so the user can
+/// switch away from it.
 pub fn container_pref_enabled(tools: &Toolset, current: Container) -> bool {
     tools.has(Tool::Mp4box) || current == Container::Mp4
 }
@@ -587,7 +560,6 @@ mod tests {
             p.file_name().unwrap().to_str().unwrap(),
             "encode [HDR10].mkv"
         );
-        // An empty configured folder means "next to the encode".
         let out = default_output(
             "/videos/encode.mkv",
             Container::Mkv,
@@ -599,13 +571,11 @@ mod tests {
 
     #[test]
     fn default_output_honours_configured_suffix() {
-        // A custom suffix is appended verbatim (spacing included).
         let out = default_output("/videos/encode.mkv", Container::Mkv, None, Some(".hdr10"));
         assert_eq!(
             Path::new(&out).file_name().unwrap().to_str().unwrap(),
             "encode.hdr10.mkv"
         );
-        // Empty or whitespace-only means the default.
         let out = default_output("/videos/encode.mkv", Container::Mkv, None, Some("  "));
         assert_eq!(
             Path::new(&out).file_name().unwrap().to_str().unwrap(),
@@ -615,7 +585,6 @@ mod tests {
 
     #[test]
     fn output_pick_extension_wins() {
-        // A .mp4 pick flips the container; a .mkv pick flips it back.
         assert_eq!(
             normalize_output_pick("/v/out.mp4", Container::Mkv),
             ("/v/out.mp4".to_owned(), Container::Mp4, false)

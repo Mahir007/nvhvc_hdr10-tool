@@ -1,7 +1,3 @@
-//! Developer utility: run the whole pipeline (probe → extract → patch → remux).
-//!
-//! Usage: `cargo run -p nvhvc-core --example run -- source.mkv encode.mkv out.mkv [chroma_loc]`
-
 use nvhvc_core::pipeline::{self, PipelineOptions};
 use nvhvc_core::tools::{Overrides, Toolset};
 

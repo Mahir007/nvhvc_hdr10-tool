@@ -1,6 +1,3 @@
-//! The wizard's mutable state, shared by all handlers via `Rc<Ctx>` and re-rendered
-//! wholesale after every change (the widget tree is cheap to rebuild).
-
 use std::path::PathBuf;
 
 use nvhvc_core::config::Settings;
@@ -9,7 +6,6 @@ use nvhvc_core::pipeline::{Container, Stage as PipeStage};
 use nvhvc_core::probe::{ProbedHdr10, VideoInfo};
 use nvhvc_core::uimodel::Draft;
 
-/// Everything probed about a picked file.
 #[derive(Clone)]
 pub struct FileInfo {
     pub path: PathBuf,
@@ -19,7 +15,7 @@ pub struct FileInfo {
 }
 
 impl FileInfo {
-    /// `"path · 518 MB · 3840×2160 · HEVC · HDR10"`-style card detail line.
+    /// Such as `"path · 518 MB · 3840×2160 · HEVC · HDR10"`.
     pub fn detail(&self) -> String {
         let mut s = format!(
             "{} · {}",
@@ -39,7 +35,6 @@ impl FileInfo {
     }
 }
 
-/// What a finished pipeline run left behind (for the result screen).
 #[derive(Clone)]
 pub struct RunOutcome {
     pub output: PathBuf,
@@ -47,11 +42,10 @@ pub struct RunOutcome {
     pub sei_insertions: usize,
     pub frames: Option<usize>,
     pub tracks: Option<nvhvc_core::timing::MkvTracks>,
-    /// Tracks the output container couldn't hold (MP4 only); the result screen lists them.
+    /// MP4 only.
     pub dropped_tracks: Vec<String>,
 }
 
-/// The whole wizard state.
 #[derive(Default)]
 pub struct AppState {
     /// 1 = source, 2 = encode, 3 = result.
@@ -63,21 +57,20 @@ pub struct AppState {
     pub enc_probing: bool,
     pub enc_error: Option<String>,
     pub output: Option<PathBuf>,
-    /// Whether the user picked `output` via the save dialog (which already warns about
-    /// overwriting); auto-derived names get our own confirmation instead.
+    /// Picked in the save dialog, which already warns about overwriting. Auto-derived names get our
+    /// own prompt.
     pub output_user_chosen: bool,
-    /// The output container for this wizard run. Starts at the persisted default; the
-    /// stage-2 dropdown and a save-dialog pick with an explicit .mkv/.mp4 both change it.
+    /// Starts at the saved default. A save dialog pick that ends in .mkv or .mp4 changes it.
     pub container: Container,
-    /// Edited HDR10 metadata; `None` = detected values as-is.
+    /// `None` keeps the detected values.
     pub overrides: Option<Hdr10Metadata>,
-    /// Open metadata-row editor: row index + field draft.
+    /// The open editor's row index and draft.
     pub editing: Option<(usize, Draft)>,
-    /// Pipeline stage while a run is in flight.
+    /// `Some` during a run.
     pub processing: Option<PipeStage>,
     pub run_error: Option<String>,
     pub result: Option<RunOutcome>,
-    /// Monotonic guard so a stale probe result can't clobber a newer pick.
+    /// Lets a newer pick discard a stale probe result.
     pub probe_seq: u64,
 }
 
@@ -90,19 +83,17 @@ impl AppState {
         }
     }
 
-    /// The metadata detected from the current source.
     pub fn detected(&self) -> Option<Hdr10Metadata> {
         self.source.as_ref().map(|f| f.hdr.to_metadata())
     }
 
-    /// The metadata that would be injected (overrides win over detected).
+    /// The overrides win over the detected values.
     pub fn effective(&self) -> Option<Hdr10Metadata> {
         self.overrides.or_else(|| self.detected())
     }
 
-    /// Resets everything for "Patch another". Only ever called from the completed result
-    /// screen, where no probe is in flight — and `start_probe` bumps `probe_seq` before every
-    /// probe anyway, so a fresh (zeroed) counter still discards any stale result.
+    /// `probe_seq` can go back to zero: this runs from the result screen, where no probe is in
+    /// flight, and `start_probe` raises it before the next one.
     pub fn reset_wizard(&mut self) {
         *self = AppState::new();
     }

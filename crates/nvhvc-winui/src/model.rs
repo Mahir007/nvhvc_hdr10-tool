@@ -1,6 +1,3 @@
-//! UI state model for the wizard. The pure presentation model (metadata rows, drafts,
-//! value formatting) lives in `nvhvc_core::uimodel` and is shared with the GTK front-end.
-
 use nvhvc_core::probe::{ProbedHdr10, VideoInfo};
 
 pub use nvhvc_core::pipeline::Container;
@@ -10,9 +7,8 @@ pub use nvhvc_core::uimodel::{
     default_output, file_name, human_size, normalize_output_pick, row_overridden, row_value,
 };
 
-/// The output path the pipeline will actually write: the stored (picked or derived) path with
-/// its extension following the wizard's container selection. The stored path's own extension
-/// is never shown or used directly; everything derives at render/run time.
+/// The stored path with `container`'s extension. The stored path's own extension is never shown or
+/// used.
 pub fn effective_output(output: &str, container: Container) -> String {
     if output.is_empty() {
         return String::new();
@@ -23,7 +19,6 @@ pub fn effective_output(output: &str, container: Container) -> String {
         .to_string()
 }
 
-/// Which wizard stage is showing.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum Stage {
     #[default]
@@ -32,7 +27,6 @@ pub enum Stage {
     Result,
 }
 
-/// Theme preference, persisted via `Settings.ui_theme`.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum ThemeMode {
     #[default]
@@ -59,10 +53,9 @@ impl ThemeMode {
     }
 }
 
-/// Everything probed about a picked file, produced on a worker thread.
 #[derive(Clone, PartialEq, Eq)]
 pub struct FileProbe {
-    /// The path this probe belongs to (guards against stale results after "Change").
+    /// Guards against stale results after Change.
     pub path: String,
     pub size_bytes: u64,
     pub info: VideoInfo,
@@ -70,33 +63,30 @@ pub struct FileProbe {
 }
 
 impl FileProbe {
-    /// Whether the file carries full HDR10 signalling (mastering-display SEI present).
+    /// Whether it has a mastering-display SEI.
     pub fn has_hdr10(&self) -> bool {
         self.hdr.has_hdr10()
     }
 }
 
-/// The outcome of a pipeline run, reduced to what the result screen shows.
 #[derive(Clone, PartialEq, Eq)]
 pub struct RunSummary {
     pub output: String,
     pub sps_patched: usize,
     pub sei_insertions: usize,
     pub frames: Option<usize>,
-    /// Preformatted `"11 · Opus + 9 subtitles"` line, when the container was inspected.
+    /// Such as `"11 · Opus + 9 subtitles"`. `None` when the container wasn't inspected.
     pub tracks: Option<String>,
-    /// Tracks the output container couldn't hold (MP4 only); the result screen lists them.
+    /// MP4 only.
     pub dropped_tracks: Vec<String>,
 }
 
-/// An open metadata-row editor and its unsaved values.
 #[derive(Clone, PartialEq)]
 pub struct EditState {
     pub row: usize,
     pub draft: Draft,
 }
 
-/// Where a picked file's ffprobe stands.
 #[derive(Clone, Default, PartialEq)]
 pub enum Probe {
     #[default]
@@ -115,22 +105,21 @@ impl Probe {
     }
 }
 
-/// The pipeline run for the current wizard.
 #[derive(Clone, Default, PartialEq)]
 pub enum Run {
     #[default]
     Idle,
-    /// `stage` is the 0..=5 progress index; 5 is the Done hold before the result screen.
+    /// From 0 to 5, where 5 holds the finished state before the result screen.
     Running {
         token: u32,
         stage: usize,
     },
     Failed(String),
-    /// Shown as the result screen until Back or "Patch another" dismisses it.
+    /// Until Back or "Patch another" dismisses it.
     Done(RunSummary),
 }
 
-/// `"~\…\scratch\source.mkv · 518 MB · 3840×2160 · HEVC · HDR10"`-style card detail line.
+/// Such as `"~\…\scratch\source.mkv · 518 MB · 3840×2160 · HEVC · HDR10"`.
 pub fn file_detail(path: &str, probe: Option<&FileProbe>) -> String {
     let path = compact_path(path);
     match probe {

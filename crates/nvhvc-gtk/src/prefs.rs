@@ -1,8 +1,3 @@
-//! The Preferences dialog: a native `AdwPreferencesDialog` listing the external-tool paths as
-//! `AdwActionRow`s (status-dot prefix, name, "status · path" subtitle, pencil Edit suffix) and an
-//! About group. Editing opens a small native `AdwAlertDialog` with an entry — so a row is never
-//! "stuck" in an editable state: you click the pencil, set or cancel, and the row reverts.
-
 use adw::prelude::*;
 
 use nvhvc_core::config::Settings;
@@ -10,19 +5,16 @@ use nvhvc_core::pipeline::Container;
 use nvhvc_core::tools::{Overrides, Resolution, Tool, Toolset};
 use nvhvc_core::uimodel;
 
-/// The container row's subtitle while every container can be written. "Save as" renders like
-/// inline code (mono on a translucent grey run), matching the WinUI chip.
+/// Marked up as inline code, to match the WinUI chip.
 const SAVE_AS_HINT: &str = "You can still switch it per file in the \
     <span font_family=\"monospace\" background=\"#808080\" background_alpha=\"20%\"> Save as </span> \
     dialog";
 
-/// Shows the Preferences dialog as a sheet inside `parent`. `on_default_container` fires when
-/// the default-container combo changes (the wizard applies it to the current run too, unless
-/// the user already picked an output file explicitly).
+/// `on_default_container` fires when the default container changes. The wizard applies it to the
+/// current run too, unless the user has picked an output file.
 pub fn show(parent: &adw::ApplicationWindow, on_default_container: impl Fn(Container) + 'static) {
     let page = adw::PreferencesPage::new();
 
-    // --- External tools ---
     let tools_group = adw::PreferencesGroup::builder()
         .title("External tools")
         .build();
@@ -35,7 +27,6 @@ pub fn show(parent: &adw::ApplicationWindow, on_default_container: impl Fn(Conta
     }
     page.add(&tools_group);
 
-    // --- Output ---
     let output_group = adw::PreferencesGroup::builder().title("Output").build();
     output_group.add(&container);
     output_group.add(&suffix_row(parent, &settings));
@@ -48,7 +39,6 @@ pub fn show(parent: &adw::ApplicationWindow, on_default_container: impl Fn(Conta
     dialog.present(Some(parent));
 }
 
-/// One external tool as a read-only row with a pencil that opens the editor.
 fn tool_row(
     window: &adw::ApplicationWindow,
     tool: Tool,
@@ -71,7 +61,6 @@ fn tool_row(
     edit.set_valign(gtk::Align::Center);
     edit.set_tooltip_text(Some("Edit path"));
     row.add_suffix(&edit);
-    // Activating the row (click anywhere / Enter) opens the editor too.
     row.set_activatable_widget(Some(&edit));
 
     {
@@ -84,7 +73,6 @@ fn tool_row(
     row
 }
 
-/// Opens a modal editor for a tool's custom path; on "Set" saves and refreshes the row in place.
 fn open_editor(
     window: &adw::ApplicationWindow,
     tool: Tool,
@@ -94,8 +82,7 @@ fn open_editor(
 ) {
     let settings = Settings::load();
     let toolset = Toolset::discover(&settings.tool_overrides);
-    // Prefer the saved custom override so a broken path stays visible/editable; otherwise show
-    // where the tool currently resolves (PATH / install dir).
+    // A saved path that doesn't resolve is still shown, so it can be corrected.
     let current = tool_override(&settings.tool_overrides, tool)
         .map(|p| p.display().to_string())
         .or_else(|| {
@@ -147,7 +134,7 @@ fn open_editor(
     entry.grab_focus();
 }
 
-/// `"On PATH · /usr/bin/ffmpeg"`-style subtitle for a resolution.
+/// Such as `"On PATH · /usr/bin/ffmpeg"`.
 fn status_subtitle(tool: Tool, resolution: &Resolution) -> String {
     match resolution {
         Resolution::OnPath(p) => format!("On PATH · {}", p.display()),
@@ -158,8 +145,6 @@ fn status_subtitle(tool: Tool, resolution: &Resolution) -> String {
     }
 }
 
-/// Recolours a status dot from a resolution. green = on PATH · blue = custom · purple = install
-/// dir · red = missing (including a custom path that doesn't resolve).
 fn apply_dot(dot: &gtk::Box, resolution: &Resolution) {
     for c in ["green", "blue", "purple", "red"] {
         dot.remove_css_class(c);
@@ -173,8 +158,7 @@ fn apply_dot(dot: &gtk::Box, resolution: &Resolution) {
     dot.add_css_class(class);
 }
 
-/// The "Default output container" combo row: persisted immediately on change and reported to
-/// the wizard via the callback. Per-file switching happens in the Save as dialog instead.
+/// Saved on change. A file's container can still change in the Save as dialog.
 fn container_row(
     settings: &Settings,
     toolset: &Toolset,
@@ -183,8 +167,7 @@ fn container_row(
     let labels: Vec<&str> = Container::ALL.iter().map(|c| c.label()).collect();
     let row = adw::ComboRow::builder()
         .title("Default output container")
-        // use-markup must be explicit: AdwComboRow switches it off (verified empirically;
-        // plain AdwActionRows default to markup on).
+        // AdwComboRow switches markup off, though a plain AdwActionRow has it on.
         .use_markup(true)
         .model(&gtk::StringList::new(&labels))
         .build();
@@ -210,7 +193,6 @@ fn container_row(
     row
 }
 
-/// Greys the container row out while MP4Box is missing and says why in the subtitle.
 fn sync_container_row(row: &adw::ComboRow, toolset: &Toolset) {
     let current = Container::ALL
         .get(row.selected() as usize)
@@ -220,7 +202,6 @@ fn sync_container_row(row: &adw::ComboRow, toolset: &Toolset) {
     row.set_subtitle(uimodel::container_pref_note(toolset, current).unwrap_or(SAVE_AS_HINT));
 }
 
-/// Subtitle for the default-output-filename-suffix row: the suffix in use.
 fn suffix_subtitle(settings: &Settings) -> String {
     settings
         .default_output_suffix
@@ -230,8 +211,7 @@ fn suffix_subtitle(settings: &Settings) -> String {
         .to_owned()
 }
 
-/// The "Default output filename suffix" row: read-only with a pencil that opens the editor,
-/// matching the tool rows. The suffix goes between the encode's name and the extension.
+/// The suffix goes between the encode's name and the extension.
 fn suffix_row(window: &adw::ApplicationWindow, settings: &Settings) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .title("Default output filename suffix")
@@ -251,7 +231,6 @@ fn suffix_row(window: &adw::ApplicationWindow, settings: &Settings) -> adw::Acti
     row
 }
 
-/// Modal editor for the output filename suffix (clear it to go back to the default).
 fn open_suffix_editor(window: &adw::ApplicationWindow, row: &adw::ActionRow) {
     let settings = Settings::load();
     let current = settings.default_output_suffix.clone().unwrap_or_default();
@@ -279,8 +258,8 @@ fn open_suffix_editor(window: &adw::ApplicationWindow, row: &adw::ActionRow) {
             if response != "set" {
                 return;
             }
-            // Kept verbatim (a leading space is meaningful in a suffix); only a blank
-            // entry resets to the default.
+            // Kept as typed, because a leading space matters in a suffix. Only a blank entry resets
+            // it.
             let value = entry.text().to_string();
             let mut settings = Settings::load();
             settings.default_output_suffix = if value.trim().is_empty() {
@@ -296,7 +275,6 @@ fn open_suffix_editor(window: &adw::ApplicationWindow, row: &adw::ActionRow) {
     entry.grab_focus();
 }
 
-/// Subtitle for the default-output-folder row.
 fn folder_subtitle(settings: &Settings) -> String {
     settings
         .default_output_dir
@@ -306,8 +284,7 @@ fn folder_subtitle(settings: &Settings) -> String {
         .unwrap_or_else(|| "Same folder as the encode".to_owned())
 }
 
-/// The "Default output folder" row: read-only with a pencil that opens the editor, matching
-/// the tool rows. Auto-named outputs are saved there; empty = next to the encode.
+/// Auto-named outputs go here. Empty is the encode's folder.
 fn folder_row(window: &adw::ApplicationWindow, settings: &Settings) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .title("Default output folder")
@@ -327,8 +304,6 @@ fn folder_row(window: &adw::ApplicationWindow, settings: &Settings) -> adw::Acti
     row
 }
 
-/// Modal editor for the default output folder: a text entry (clear it to go back to "same
-/// folder as the encode") plus a native folder picker.
 fn open_folder_editor(window: &adw::ApplicationWindow, row: &adw::ActionRow) {
     let settings = Settings::load();
     let current = settings
@@ -395,7 +370,6 @@ fn open_folder_editor(window: &adw::ApplicationWindow, row: &adw::ActionRow) {
     entry.grab_focus();
 }
 
-/// The saved custom override for a tool, if any.
 fn tool_override(overrides: &Overrides, tool: Tool) -> Option<std::path::PathBuf> {
     match tool {
         Tool::Ffmpeg => overrides.ffmpeg.clone(),
@@ -406,7 +380,7 @@ fn tool_override(overrides: &Overrides, tool: Tool) -> Option<std::path::PathBuf
     }
 }
 
-/// Writes (or clears, when `value` is empty) a tool's custom path.
+/// An empty `value` clears it.
 fn set_tool_override(overrides: &mut Overrides, tool: Tool, value: &str) {
     let path = if value.is_empty() {
         None

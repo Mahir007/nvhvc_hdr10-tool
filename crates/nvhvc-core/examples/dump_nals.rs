@@ -1,7 +1,3 @@
-//! Developer utility: list the NAL units in an Annex B HEVC file and print SPS bytes as hex.
-//!
-//! Usage: `cargo run -p nvhvc-core --example dump_nals -- path/to/stream.hevc`
-
 use nvhvc_core::hevc::nal::{self, NAL_SPS};
 
 fn main() {

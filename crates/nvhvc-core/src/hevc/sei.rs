@@ -1,55 +1,30 @@
-//! Construction of the HDR10 SEI NAL unit.
-//!
-//! HDR10 carries two static-metadata SEI messages (H.265 Annex D):
-//!
-//! * **Mastering display colour volume** (`payloadType` 137, 24 bytes) — the display primaries,
-//!   white point and luminance range of the grading display.
-//! * **Content light level information** (`payloadType` 144, 4 bytes) — MaxCLL and MaxFALL.
-//!
-//! Both are packed into a single prefix-SEI NAL (`nal_unit_type` 39). The returned bytes are the
-//! NAL **RBSP** (2-byte header included, emulation-prevention *not* yet applied) so the caller can
-//! treat it exactly like an edited SPS: run [`add_emulation_prevention`] then prepend a start code.
-//!
-//! [`add_emulation_prevention`]: crate::hevc::nal::add_emulation_prevention
+//! HDR10's two static-metadata SEI messages (H.265 Annex D), in one prefix-SEI NAL. The bytes
+//! returned are RBSP with the 2-byte NAL header, so the caller still has to add emulation
+//! prevention.
 
-/// `payloadType` for mastering display colour volume.
 pub const SEI_MASTERING_DISPLAY: u8 = 137;
-/// `payloadType` for content light level information.
 pub const SEI_CONTENT_LIGHT_LEVEL: u8 = 144;
 
-/// Mastering display colour volume metadata, in the SEI's own integer units.
-///
-/// Chromaticity coordinates are in units of 0.00002; luminance is in units of 0.0001 cd/m². The
-/// primaries are ordered green, blue, red (i.e. index 0 = green) as the SEI requires — which is the
-/// same order as the familiar `G(..)B(..)R(..)` mastering-display string.
+/// In the SEI's integer units: 0.00002 for chromaticity, 0.0001 cd/m² for luminance. The primaries
+/// are in its order: green, blue, red.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MasteringDisplay {
-    /// `display_primaries_x[c]` for c = green, blue, red.
     pub primaries_x: [u16; 3],
-    /// `display_primaries_y[c]` for c = green, blue, red.
     pub primaries_y: [u16; 3],
-    /// `white_point_x`.
     pub white_point_x: u16,
-    /// `white_point_y`.
     pub white_point_y: u16,
-    /// `max_display_mastering_luminance` (0.0001 cd/m² units).
     pub max_luminance: u32,
-    /// `min_display_mastering_luminance` (0.0001 cd/m² units).
     pub min_luminance: u32,
 }
 
-/// Content light level information.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ContentLightLevel {
-    /// MaxCLL — `max_content_light_level` (cd/m²).
+    /// In cd/m².
     pub max_cll: u16,
-    /// MaxFALL — `max_pic_average_light_level` (cd/m²).
+    /// In cd/m².
     pub max_fall: u16,
 }
 
-/// Builds the HDR10 prefix-SEI NAL RBSP from whichever messages are present.
-///
-/// Returns `None` if neither message is supplied (so the caller can skip insertion entirely).
 pub fn build_hdr10_sei_rbsp(
     mastering: Option<&MasteringDisplay>,
     light_level: Option<&ContentLightLevel>,
@@ -83,20 +58,13 @@ pub fn build_hdr10_sei_rbsp(
         write_sei_message(&mut nal, SEI_CONTENT_LIGHT_LEVEL, &payload);
     }
 
-    // rbsp_trailing_bits(): rbsp_stop_one_bit then zero padding. SEI payloads are byte-aligned, so
-    // this is a single 0x80 byte. (The original Python tool wrote 0x00 here, which is invalid.)
+    // rbsp_trailing_bits(): a stop bit, then zero padding. SEI payloads are byte-aligned, so it's
+    // always 0x80.
     nal.push(0x80);
     Some(nal)
 }
 
-/// Whether a prefix-SEI NAL's RBSP already carries an SEI message of `payload_type`. Used to
-/// avoid inserting a duplicate at an access unit that already signals HDR10 — which keeps the
-/// patch idempotent (re-running it inserts nothing new). Callers pass whichever payload type
-/// they're about to write ([`SEI_MASTERING_DISPLAY`], or [`SEI_CONTENT_LIGHT_LEVEL`] for a
-/// content-light-only configuration).
-///
-/// `rbsp` is the emulation-prevention-removed NAL, including its 2-byte header. Parses the
-/// `sei_message()` loop of H.265 §7.3.5, stopping at `rbsp_trailing_bits`.
+/// Walks the `sei_message()` loop of H.265 section 7.3.5.
 pub fn rbsp_has_sei_payload(rbsp: &[u8], payload_type: u8) -> bool {
     let mut i = 2usize; // skip the 2-byte NAL header
     loop {
@@ -125,9 +93,8 @@ pub fn rbsp_has_sei_payload(rbsp: &[u8], payload_type: u8) -> bool {
     false
 }
 
-/// Reads one 0xFF-extended value (`floor(v/255)` bytes of `0xFF` then a final `< 255` byte),
-/// advancing `i`. Returns `None` if the buffer ends mid-value. Saturates rather than
-/// overflowing on a pathologically long `0xFF` run in corrupt input.
+/// A run of `0xFF` bytes, then a final byte below 255. Saturates, so a long `0xFF` run in corrupt
+/// input can't overflow.
 fn read_ff_extended(buf: &[u8], i: &mut usize) -> Option<u32> {
     let mut value = 0u32;
     while buf.get(*i) == Some(&0xFF) {
@@ -139,7 +106,6 @@ fn read_ff_extended(buf: &[u8], i: &mut usize) -> Option<u32> {
     Some(value.saturating_add(u32::from(last)))
 }
 
-/// Appends one `sei_message()`: payload type, payload size (both 0xFF-extended), then the payload.
 fn write_sei_message(out: &mut Vec<u8>, payload_type: u8, payload: &[u8]) {
     write_ff_extended(out, u32::from(payload_type));
     write_ff_extended(out, payload.len() as u32);
@@ -219,7 +185,6 @@ mod tests {
         // min_luminance = 1 puts a literal 00 00 00 01 in the payload, which must be protected.
         let nal = build_hdr10_sei_rbsp(Some(&sample_md()), None).unwrap();
         let wire = add_emulation_prevention(&nal);
-        // No forbidden start-code emulation remains.
         assert!(!wire.windows(3).any(|w| w == [0x00, 0x00, 0x01]));
         assert_eq!(remove_emulation_prevention(&wire), nal);
     }
@@ -234,11 +199,9 @@ mod tests {
         let both = build_hdr10_sei_rbsp(Some(&sample_md()), Some(&cll)).unwrap();
         let cll_only = build_hdr10_sei_rbsp(None, Some(&cll)).unwrap();
 
-        // Mastering-display (137) present alone and alongside CLL; absent in the CLL-only NAL.
         assert!(rbsp_has_sei_payload(&md_only, SEI_MASTERING_DISPLAY));
         assert!(rbsp_has_sei_payload(&both, SEI_MASTERING_DISPLAY));
         assert!(!rbsp_has_sei_payload(&cll_only, SEI_MASTERING_DISPLAY));
-        // Content-light-level (144) — the second message — is found in both and cll-only.
         assert!(rbsp_has_sei_payload(&both, SEI_CONTENT_LIGHT_LEVEL));
         assert!(rbsp_has_sei_payload(&cll_only, SEI_CONTENT_LIGHT_LEVEL));
         assert!(!rbsp_has_sei_payload(&md_only, SEI_CONTENT_LIGHT_LEVEL));

@@ -1,34 +1,27 @@
-//! MSB-first bit writer producing RBSP bytes.
-
 use crate::bitio::{BitBuf, BitReader};
 
-/// Accumulates bits most-significant-first into a byte buffer.
 #[derive(Debug, Clone, Default)]
 pub struct BitWriter {
     bytes: Vec<u8>,
     /// Bits accumulated in `current` so far, in `0..8`.
     nbits: u8,
-    /// The partially filled byte, left-justified as it fills.
     current: u8,
 }
 
 impl BitWriter {
-    /// Creates an empty writer.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Number of bits written so far.
     pub fn bit_len(&self) -> usize {
         self.bytes.len() * 8 + self.nbits as usize
     }
 
-    /// Whether the next bit would start on a byte boundary.
     pub fn byte_aligned(&self) -> bool {
         self.nbits == 0
     }
 
-    /// Appends a single bit (only the least significant bit of `bit` is used).
+    /// Only the least significant bit of `bit` is used.
     pub fn write_bit(&mut self, bit: u8) {
         self.current = (self.current << 1) | (bit & 1);
         self.nbits += 1;
@@ -39,7 +32,6 @@ impl BitWriter {
         }
     }
 
-    /// Appends the low `n` bits (0..=64) of `value`, MSB-first.
     pub fn write_bits(&mut self, value: u64, n: u32) {
         debug_assert!(n <= 64, "write_bits supports at most 64 bits");
         for i in (0..n).rev() {
@@ -47,7 +39,6 @@ impl BitWriter {
         }
     }
 
-    /// Appends a flag bit.
     pub fn write_flag(&mut self, flag: bool) {
         self.write_bit(u8::from(flag));
     }
@@ -65,12 +56,8 @@ impl BitWriter {
         self.write_bits(v, significant_bits);
     }
 
-    /// Appends an unsigned Exp-Golomb code from a `u32`.
-    pub fn write_ue32(&mut self, value: u32) {
-        self.write_ue(u64::from(value));
-    }
-
     /// Appends a signed Exp-Golomb code, `se(v)`.
+    #[cfg(test)]
     pub fn write_se(&mut self, value: i64) {
         // Inverse of the reader mapping: 0 -> 0, 1 -> 1, -1 -> 2, 2 -> 3, -2 -> 4, ...
         let code_num = if value > 0 {
@@ -81,7 +68,6 @@ impl BitWriter {
         self.write_ue(code_num);
     }
 
-    /// Appends every bit of `buf` (an exact-length run of bits).
     pub fn append_bitbuf(&mut self, buf: &BitBuf) {
         let mut r = BitReader::new(&buf.bytes);
         for _ in 0..buf.bit_len {
@@ -90,15 +76,12 @@ impl BitWriter {
         }
     }
 
-    /// Pads with zero bits until byte-aligned (a no-op if already aligned).
     pub fn align_to_byte(&mut self) {
         while self.nbits != 0 {
             self.write_bit(0);
         }
     }
 
-    /// Finalises into a [`BitBuf`] preserving the exact bit length; any trailing partial byte is
-    /// zero-padded on the right.
     pub fn into_bitbuf(self) -> BitBuf {
         let bit_len = self.bit_len();
         let mut bytes = self.bytes;
@@ -108,9 +91,7 @@ impl BitWriter {
         BitBuf { bytes, bit_len }
     }
 
-    /// Finalises into byte-aligned bytes, zero-padding any trailing partial byte.
-    ///
-    /// Note: this is raw zero padding, *not* `rbsp_trailing_bits` (which begins with a one bit).
+    /// Pads with zeros, not with `rbsp_trailing_bits`, which begins with a one bit.
     pub fn into_bytes(mut self) -> Vec<u8> {
         self.align_to_byte();
         self.bytes

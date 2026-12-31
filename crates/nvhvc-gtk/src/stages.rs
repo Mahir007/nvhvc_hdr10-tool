@@ -1,5 +1,3 @@
-//! The three wizard stages and the footer bar, rebuilt from state on every render.
-
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -15,9 +13,6 @@ use nvhvc_core::uimodel::{
 
 use crate::app::{self, Ctx};
 
-// ===================== small builders =====================
-
-/// Scrollable, 560px-clamped stage body.
 fn page(child: &impl IsA<gtk::Widget>) -> gtk::Widget {
     let clamp = adw::Clamp::builder()
         .maximum_size(560)
@@ -56,7 +51,6 @@ fn dim_label(text: &str) -> gtk::Label {
     l
 }
 
-/// A `boxed-list` card.
 fn card() -> gtk::ListBox {
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
@@ -72,9 +66,8 @@ fn card_row(child: &impl IsA<gtk::Widget>) -> gtk::ListBoxRow {
         .build()
 }
 
-/// Tinted rounded banner with a bold title and the body alongside it — matching the WinUI
-/// `InfoBar`s (title and message share a line; a multi-line or long body drops below the
-/// title, mirroring the InfoBar's overflow behaviour).
+/// Matches WinUI's `InfoBar`: the title and body share a line, and a long or multi-line body goes
+/// below the title.
 fn banner_titled(kind: &str, icon: &str, title: &str, body: &str) -> gtk::Box {
     let stacked = body.contains('\n') || title.chars().count() + body.chars().count() > 64;
     let sep = if stacked { "\n" } else { "  " };
@@ -89,7 +82,7 @@ fn banner_titled(kind: &str, icon: &str, title: &str, body: &str) -> gtk::Box {
     )
 }
 
-/// Like [`banner`], but the text is Pango markup (caller escapes dynamic pieces).
+/// `markup` is Pango markup, so the caller escapes what it puts in.
 fn banner_markup(kind: &str, icon: &str, markup: &str) -> gtk::Box {
     let b = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
@@ -114,8 +107,7 @@ fn banner_markup(kind: &str, icon: &str, markup: &str) -> gtk::Box {
     b
 }
 
-/// A list-item factory rendering an ellipsizing string label (for `GtkDropDown` buttons:
-/// small minimum + capped natural width so three dropdowns fit the 560px clamp).
+/// Ellipsised, so three dropdowns fit in the 560px content width.
 fn ellipsized_button_factory() -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(|_, item| {
@@ -145,8 +137,7 @@ fn ellipsized_button_factory() -> gtk::SignalListItemFactory {
     factory
 }
 
-/// A list-item factory for a `GtkDropDown`'s popup: full-width label plus the checkmark
-/// on the selected item (a custom factory loses the built-in selection indicator).
+/// A custom factory loses the built-in mark on the selected item, so this adds it back.
 fn checked_list_factory(dd: &gtk::DropDown) -> gtk::SignalListItemFactory {
     use std::cell::RefCell;
     use std::collections::HashMap;
@@ -168,9 +159,8 @@ fn checked_list_factory(dd: &gtk::DropDown) -> gtk::SignalListItemFactory {
         item.set_child(Some(&row));
     });
 
-    // Each bound row listens for selection changes; handlers are dropped on unbind
-    // (list items get recycled, so bind/unbind bookkeeping is required). The factory is
-    // owned by the dropdown, so it only holds weak references back to it.
+    // List items are recycled, so each handler is dropped on unbind. The dropdown owns the factory,
+    // which only holds weak references back to it.
     let handlers: Rc<RefCell<HashMap<usize, gtk::glib::SignalHandlerId>>> =
         Rc::new(RefCell::new(HashMap::new()));
     {
@@ -222,9 +212,7 @@ fn checked_list_factory(dd: &gtk::DropDown) -> gtk::SignalListItemFactory {
     factory
 }
 
-/// A button whose content is an icon + label. Leading-icon buttons use the native
-/// `adw::ButtonContent`; the trailing-icon case (the mockup's "Continue →") is hand-built
-/// because `AdwButtonContent` only ever puts the icon before the label.
+/// `adw::ButtonContent` only puts the icon before the label, so a trailing icon is built by hand.
 fn icon_button(label: &str, icon: &str, icon_after: bool) -> gtk::Button {
     if icon_after {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 7);
@@ -241,7 +229,6 @@ fn icon_button(label: &str, icon: &str, icon_after: bool) -> gtk::Button {
     }
 }
 
-/// The big dashed drop zone with an inner accent pill.
 fn drop_zone(
     ctx: &Rc<Ctx>,
     icon: &str,
@@ -275,7 +262,7 @@ fn drop_zone(
     cap.add_css_class("dim-label");
     inner.append(&cap);
 
-    // Only this button opens the picker — the zone itself is inert except for drag-and-drop.
+    // Only this button opens the picker. The zone itself only takes drops.
     let pill = icon_button("Open File…", "document-open-symbolic", false);
     pill.add_css_class("open-pill");
     pill.set_halign(gtk::Align::Center);
@@ -289,7 +276,6 @@ fn drop_zone(
     let zone = gtk::Box::new(gtk::Orientation::Vertical, 0);
     zone.add_css_class("dropzone");
     zone.append(&inner);
-    // Hug the content instead of stretching to fill the page.
     zone.set_valign(gtk::Align::Start);
 
     app::attach_file_drop(ctx, &zone, move |ctx, path| {
@@ -298,7 +284,6 @@ fn drop_zone(
     zone.upcast()
 }
 
-/// A file card row: icon block, name + detail, optional pill badge, trailing button.
 fn file_row(
     icon: &str,
     icon_class: &str,
@@ -358,9 +343,6 @@ fn file_row(
     row
 }
 
-// ===================== Stage 1: Source =====================
-
-/// The spinner + dim caption shown while a file is being probed.
 fn probing_row(text: &str) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     row.append(&adw::Spinner::new());
@@ -384,7 +366,6 @@ pub fn stage_source(ctx: &Rc<Ctx>) -> gtk::Widget {
 
     let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
 
-    // Source file card (or probing/error placeholders).
     let header = section_label("Source file");
     header.set_margin_bottom(9);
     col.append(&header);
@@ -439,7 +420,6 @@ pub fn stage_source(ctx: &Rc<Ctx>) -> gtk::Widget {
     });
     col.append(&src_card);
 
-    // "HDR10 metadata" header with optional Reset all.
     let meta_header = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     meta_header.set_margin_top(22);
     meta_header.set_margin_bottom(9);
@@ -464,14 +444,12 @@ pub fn stage_source(ctx: &Rc<Ctx>) -> gtk::Widget {
     }
     col.append(&meta_header);
 
-    // The five editable rows.
     let rows = card();
     for row in 0..META_ROWS.len() {
         rows.append(&card_row(&meta_row(ctx, row, &detected, &effective)));
     }
     col.append(&rows);
 
-    // Status banner.
     let b = if any_override {
         banner_titled(
             "amber",
@@ -500,7 +478,6 @@ pub fn stage_source(ctx: &Rc<Ctx>) -> gtk::Widget {
     page(&col)
 }
 
-/// One metadata row: label · (edited pill) · value · edit button, plus the open editor.
 fn meta_row(
     ctx: &Rc<Ctx>,
     row: usize,
@@ -568,7 +545,6 @@ fn meta_row(
     outer
 }
 
-/// The expanded "Raw HEVC values" editor under a row.
 fn row_editor(
     ctx: &Rc<Ctx>,
     row: usize,
@@ -586,14 +562,13 @@ fn row_editor(
     caption.add_css_class("caption-upper");
     area.append(&caption);
 
-    // A grid of labelled fields.
     let fields = gtk::Grid::builder()
         .column_spacing(10)
         .row_spacing(10)
         .column_homogeneous(true)
         .build();
 
-    // Helpers to mutate the open draft without re-rendering (focus must survive typing).
+    // These change the draft without a render, because focus must survive typing.
     type FieldSetter = Box<dyn Fn(&mut Draft, u32)>;
     let set_field = |ctx: &Rc<Ctx>, f: FieldSetter| {
         let ctx = ctx.clone();
@@ -616,8 +591,7 @@ fn row_editor(
         b
     }
     let number_entry = |initial: u32, on_change: Box<dyn Fn(u32)>| -> gtk::Entry {
-        // Keep the minimum width small so a 4-across grid of these still fits the
-        // 560px content clamp (a default GtkEntry would force the card much wider).
+        // A default GtkEntry is too wide for four across in the 560px content width.
         let e = gtk::Entry::builder()
             .text(initial.to_string())
             .input_purpose(gtk::InputPurpose::Digits)
@@ -639,8 +613,8 @@ fn row_editor(
         let labels: Vec<String> = opts.iter().map(|&c| code_label(c, namer(c))).collect();
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
         let dd = gtk::DropDown::from_strings(&refs);
-        // The closed button ellipsizes long names ("16 · PQ (SMPTE ST 2084)") so three
-        // dropdowns fit side by side; the opened list shows full text plus the checkmark.
+        // The closed button ellipsises long names, so three fit side by side. The open list shows
+        // them in full.
         dd.set_factory(Some(&ellipsized_button_factory()));
         dd.set_list_factory(Some(&checked_list_factory(&dd)));
         dd.set_hexpand(true);
@@ -734,7 +708,6 @@ fn row_editor(
     }
     area.append(&fields);
 
-    // Reset-to-detected · Cancel · Apply.
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 9);
     buttons.set_margin_top(4);
     if overridden {
@@ -795,15 +768,11 @@ fn row_editor(
     area
 }
 
-// ===================== Stage 2: Encode =====================
-
 pub fn stage_encode(ctx: &Rc<Ctx>) -> gtk::Widget {
-    // While processing, `render` shows the persistent [`ProcessingUi`] instead.
+    // While processing, `render` shows [`ProcessingUi`] instead.
     let s = ctx.state.borrow();
     let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
 
-    // "Copying from …" banner: bold title with the colour summary alongside, mirroring the
-    // WinUI InfoBar (title/message) — no separator dot between the file name and the metadata.
     if let (Some(src), Some(meta)) = (&s.source, s.effective()) {
         let markup = format!(
             "<b>Copying from {}</b>  {}",
@@ -818,7 +787,6 @@ pub fn stage_encode(ctx: &Rc<Ctx>) -> gtk::Widget {
 
     if s.encode.is_none() && !s.enc_probing && s.enc_error.is_none() {
         drop(s);
-        // Our bundled "extract" glyph (registered in app.rs) — an arrow rising out of a tray.
         col.append(&drop_zone(
             ctx,
             "extract-symbolic",
@@ -864,9 +832,7 @@ pub fn stage_encode(ctx: &Rc<Ctx>) -> gtk::Widget {
         Some(("No HDR10", "amber"))
     };
     let enc_card = card();
-    // Accent film icon like the WinUI film block — the HDR10 badge already carries the
-    // present/missing signal, so no warning triangle here. The reel2 variant keeps the
-    // encode visually distinct from the source's reel.
+    // The HDR10 badge already says whether it's there, so this has no warning triangle.
     enc_card.append(&card_row(&file_row(
         "video-reel2-symbolic",
         "",
@@ -880,7 +846,6 @@ pub fn stage_encode(ctx: &Rc<Ctx>) -> gtk::Widget {
     });
     col.append(&enc_card);
 
-    // Output card.
     let out_header = section_label("Output");
     out_header.set_margin_top(22);
     out_header.set_margin_bottom(9);
@@ -936,9 +901,8 @@ pub fn stage_encode(ctx: &Rc<Ctx>) -> gtk::Widget {
                         uimodel::normalize_output_pick(&path.display().to_string(), st.container);
                     st.output = Some(PathBuf::from(normalized));
                     st.container = container;
-                    // The save dialog warned about an existing file — but only for the exact
-                    // name the user typed; a rewritten extension may collide unseen, so that
-                    // case keeps our own overwrite confirmation.
+                    // The save dialog only warned about the exact name the user typed. A rewritten
+                    // extension can collide unseen, so that case keeps our own overwrite prompt.
                     st.output_user_chosen = !rewritten;
                 }
                 app::render(ctx);
@@ -950,8 +914,7 @@ pub fn stage_encode(ctx: &Rc<Ctx>) -> gtk::Widget {
 
     col.append(&out_card);
 
-    // A missing external tool blocks the run — say so here, before the user reaches the
-    // (disabled) Patch button, instead of failing mid-run.
+    // Said here, before the user reaches the disabled Patch button.
     let missing = app::missing_tools(&s);
     if !missing.is_empty() {
         let body = missing
@@ -990,8 +953,7 @@ pub fn stage_encode(ctx: &Rc<Ctx>) -> gtk::Widget {
     page(&col)
 }
 
-/// The processing view: a spinner plus staged progress. Built once per run and updated
-/// in place, so the spinner animation runs uninterrupted across stage changes.
+/// Built once per run and updated in place, so the spinner keeps turning.
 pub struct ProcessingUi {
     pub root: gtk::Widget,
     spinner: adw::Spinner,
@@ -1025,8 +987,7 @@ const STAGE_LABELS: [&str; 6] = [
 impl ProcessingUi {
     pub fn update(&self, stage: PipeStage) {
         let idx = stage_index(stage);
-        // The Done stage is held on screen briefly (the worker sleeps before delivering the
-        // result), so the finished state registers: checkmark in place of the spinner, 100%.
+        // The worker holds this stage for a moment before it sends the result.
         let done = stage == PipeStage::Done;
         self.spinner.set_visible(!done);
         self.check.set_visible(done);
@@ -1038,7 +999,6 @@ impl ProcessingUi {
     }
 }
 
-/// Builds the centered spinner + staged progress view for a fresh run.
 pub fn build_processing(stage: PipeStage) -> ProcessingUi {
     let col = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -1053,7 +1013,7 @@ pub fn build_processing(stage: PipeStage) -> ProcessingUi {
     spinner.set_halign(gtk::Align::Center);
     col.append(&spinner);
 
-    // Swapped in for the spinner while the finished state is held (same footprint).
+    // Takes the spinner's place, at the same size, while the finished state is held.
     let check = gtk::Image::from_icon_name("object-select-symbolic");
     check.add_css_class("processing-done-circle");
     check.set_pixel_size(28);
@@ -1100,8 +1060,6 @@ pub fn build_processing(stage: PipeStage) -> ProcessingUi {
     ui
 }
 
-// ===================== Stage 3: Result =====================
-
 pub fn stage_result(ctx: &Rc<Ctx>) -> gtk::Widget {
     let s = ctx.state.borrow();
     let Some(result) = s.result.clone() else {
@@ -1111,15 +1069,13 @@ pub fn stage_result(ctx: &Rc<Ctx>) -> gtk::Widget {
 
     let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
 
-    // Success hero.
     let hero = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(5)
         .halign(gtk::Align::Center)
         .margin_bottom(24)
         .build();
-    // Sparkles on the accent tint: the green checkmark moved to the processing view's
-    // completion hold, so the result hero celebrates instead of re-confirming.
+    // The green check is on the processing view, so this has sparkles.
     let spark = gtk::Image::from_icon_name("sparkles-symbolic");
     spark.add_css_class("accent-circle");
     spark.set_pixel_size(38);
@@ -1141,7 +1097,6 @@ pub fn stage_result(ctx: &Rc<Ctx>) -> gtk::Widget {
     hero.append(&sub);
     col.append(&hero);
 
-    // Output card with a Play button.
     let out_name = uimodel::file_name(&result.output.display().to_string());
     let size = std::fs::metadata(&result.output)
         .map(|m| m.len())
@@ -1175,7 +1130,6 @@ pub fn stage_result(ctx: &Rc<Ctx>) -> gtk::Widget {
     )));
     col.append(&out_card);
 
-    // Summary card.
     let sum_header = section_label("Summary");
     sum_header.set_margin_top(22);
     sum_header.set_margin_bottom(9);
@@ -1253,7 +1207,7 @@ pub fn stage_result(ctx: &Rc<Ctx>) -> gtk::Widget {
     );
     col.append(&summary);
 
-    // MP4 output can't hold every track type; list what was left behind.
+    // MP4 can't hold every track type.
     if !result.dropped_tracks.is_empty() {
         let warn = banner_titled(
             "amber",
@@ -1271,8 +1225,6 @@ pub fn stage_result(ctx: &Rc<Ctx>) -> gtk::Widget {
     drop(s);
     page(&col)
 }
-
-// ===================== Footer bar =====================
 
 pub fn build_footer(ctx: &Rc<Ctx>, footer: &gtk::Box) {
     let s = ctx.state.borrow();

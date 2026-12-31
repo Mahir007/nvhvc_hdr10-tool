@@ -1,5 +1,3 @@
-//! Whether the Windows App Runtime the app needs is installed, for the installer.
-
 use windows::Win32::Security::PSID;
 use windows::Win32::Storage::Packaging::Appx::{
     CreatePackageDependencyOptions_None, DeletePackageDependency, PACKAGE_VERSION,
@@ -13,8 +11,8 @@ use windows::core::{PCWSTR, w};
 /// in 16 bits each. Keep it in step with the runtime windows-reactor-setup stages.
 const MIN_VERSION: u64 = (2 << 48) | (4 << 32);
 
-/// Whether the current user has the Windows App Runtime the app needs, found the way the app
-/// finds it at startup. The package dependency this creates is deleted again.
+/// Looks for it the way the app does at startup. The package dependency this creates is deleted
+/// again.
 pub fn runtime_installed() -> bool {
     let min = PACKAGE_VERSION {
         Anonymous: PACKAGE_VERSION_0 {

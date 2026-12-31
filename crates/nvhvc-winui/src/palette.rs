@@ -1,13 +1,10 @@
-//! Fluent colour tokens as concrete colours.
-//!
-//! windows-reactor 0.100 exposes eight theme brushes (`ThemeBrush`), and the only way to colour a
-//! glyph icon is a Button's lightweight-styling resources, which take colours rather than theme
-//! brushes. Every other token comes from here, picked per colour scheme. Values are WinUI's
-//! `Common_themeresources_any.xaml`; the accent shades are read from the system.
+//! windows-reactor 0.100 has eight theme brushes (`ThemeBrush`), and a glyph icon can only be
+//! coloured through a Button's lightweight-styling resources, which take colours, not theme
+//! brushes. So the other Fluent tokens are here for each colour scheme, with the values from
+//! WinUI's `Common_themeresources_any.xaml`. The accent shades come from the system.
 
 use windows_reactor::{Color, ColorScheme};
 
-/// The system accent shades the Fluent accent tokens derive from.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Accent {
     pub light2: Color,
@@ -51,8 +48,8 @@ pub struct Palette {
     pub success_bg: Color,
     pub caution: Color,
     pub caution_bg: Color,
-    /// The solid fallback of AcrylicBackgroundFillColorDefaultBrush (in-app acrylic never
-    /// rendered as acrylic under reactor, so the menu panel has always shown this).
+    /// AcrylicBackgroundFillColorDefaultBrush's solid fallback, because in-app acrylic doesn't
+    /// render under reactor.
     pub menu_bg: Color,
 }
 
@@ -109,7 +106,6 @@ impl Palette {
     }
 }
 
-/// `c` with its alpha scaled by `opacity` (a "dimmed" foreground for pressed states).
 pub fn faded(c: Color, opacity: f64) -> Color {
     Color::argb((f64::from(c.a) * opacity).round() as u8, c.r, c.g, c.b)
 }

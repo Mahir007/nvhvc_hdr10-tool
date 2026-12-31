@@ -265,7 +265,8 @@ flatpak install --user flathub org.gnome.Sdk//51 org.freedesktop.Sdk.Extension.r
 flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/io.github.Mahir007.NvhvcHdr10Tool.yml
 ```
 
-The first build takes most of an hour. Later ones rebuild only what changed.
+The first build takes most of an hour. Later ones rebuild only what changed. Run the app from it
+with `flatpak run io.github.Mahir007.NvhvcHdr10Tool gui`.
 
 `packaging/flatpak/metainfo.py` fills in the metainfo template: the releases from the tags, and
 the commit the screenshot links point at. CI runs it before flatpak-builder, which leaves out
@@ -340,6 +341,8 @@ see them before tagging, tag locally and run it:
 ```sh
 cargo xtask release-notes v1.2.0-beta.1 Mahir007/nvhvc_hdr10-tool
 ```
+
+The download table and checksums need the release's `.sha256` files as further arguments.
 
 Pick the next version from the commits since the last release: a breaking change bumps the minor
 version until 1.0 and the major after it, a `feat` the minor, anything else the patch.

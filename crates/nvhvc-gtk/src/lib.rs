@@ -1,7 +1,4 @@
-//! GTK4 + libadwaita app for the nvhvc HDR10 HEVC patcher.
-//!
-//! On Linux, the `nvhvc` binary opens it with `nvhvc gui`. On other platforms this crate is empty,
-//! so the workspace still compiles everywhere.
+//! Empty on other platforms, so the workspace still builds there.
 #![cfg(target_os = "linux")]
 
 mod app;
@@ -10,7 +7,7 @@ mod prefs;
 mod stages;
 mod state;
 
-/// Opens the app's window and returns when it closes.
+/// Returns when the window closes.
 pub fn run() -> std::process::ExitCode {
     app::run().into()
 }

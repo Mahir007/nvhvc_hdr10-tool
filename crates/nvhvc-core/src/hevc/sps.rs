@@ -1,99 +1,62 @@
-//! Surgical edit of the SPS VUI colour signalling.
+//! Everything before and after the colour fields is copied as raw bits, never parsed and written
+//! again, so HRD parameters, timing info and SPS extensions keep their exact bits. To find the
+//! colour fields, every structure before them has to be skipped correctly.
 //!
-//! HDR10 in-band signalling lives in the SPS `vui_parameters()` colour description
-//! (`colour_primaries`, `transfer_characteristics`, `matrix_coeffs`, `video_full_range_flag`,
-//! `video_format`) and, optionally, the chroma sample location. To change it without disturbing
-//! anything else, we:
-//!
-//! 1. Traverse the SPS from the start, *correctly* skipping every preceding structure
-//!    (`profile_tier_level`, `scaling_list_data`, `st_ref_pic_set`, …) so the cursor lands exactly
-//!    on the VUI colour region.
-//! 2. Copy the bits before that region (the "prefix") and after it (the "tail") **verbatim** as raw
-//!    bit runs. Nothing in those regions is re-serialised, so HRD parameters, timing info and SPS
-//!    extensions are bit-preserved.
-//! 3. Re-emit only the small colour region from the requested values.
-//! 4. Re-attach the tail, then byte-align — which reconstructs valid `rbsp_trailing_bits` at the
-//!    new alignment.
-//!
-//! All bit offsets are relative to the SPS NAL **including its 2-byte NAL header** (so the prefix
-//! carries the header through unchanged).
+//! Bit offsets count from the start of the NAL, including its 2-byte header.
 
 use crate::bitio::{BitBuf, BitReader, BitWriter};
 use crate::error::Result;
 
-/// The colour signalling to write into an SPS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VuiColorEdit {
-    /// `video_format` (3 bits); 5 = unspecified is the usual choice.
+    /// 3 bits. 5 is unspecified.
     pub video_format: u8,
-    /// `video_full_range_flag`: full-range (`true`) vs limited/TV-range (`false`).
+    /// `false` is limited (TV) range.
     pub video_full_range: bool,
-    /// `colour_primaries`, e.g. 9 = BT.2020.
+    /// 9 is BT.2020.
     pub colour_primaries: u8,
-    /// `transfer_characteristics`, e.g. 16 = SMPTE ST 2084 (PQ).
+    /// 16 is SMPTE ST 2084 (PQ).
     pub transfer_characteristics: u8,
-    /// `matrix_coeffs`, e.g. 9 = BT.2020 non-constant luminance.
+    /// 9 is BT.2020 non-constant luminance.
     pub matrix_coeffs: u8,
-    /// Chroma sample location (`top` and `bottom` set equal). `None` leaves chroma loc untouched.
+    /// For both fields. `None` keeps the encode's.
     pub chroma_loc: Option<u32>,
 }
 
-/// The colour signalling currently present in an SPS VUI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExistingColor {
-    /// Whether a `video_signal_type` block is present.
     pub video_signal_type_present: bool,
-    /// `video_format`.
     pub video_format: u8,
-    /// `video_full_range_flag`.
     pub video_full_range: bool,
-    /// Whether a colour description (`primaries`/`transfer`/`matrix`) is present.
     pub colour_description_present: bool,
-    /// `colour_primaries` (meaningful only if `colour_description_present`).
+    /// This and the next two mean nothing without `colour_description_present`.
     pub colour_primaries: u8,
-    /// `transfer_characteristics`.
     pub transfer_characteristics: u8,
-    /// `matrix_coeffs`.
     pub matrix_coeffs: u8,
-    /// Whether chroma sample location info is present.
     pub chroma_loc_present: bool,
-    /// `chroma_sample_loc_type_top_field`.
     pub chroma_loc_top: u32,
-    /// `chroma_sample_loc_type_bottom_field`.
     pub chroma_loc_bottom: u32,
 }
 
-/// Result of traversing an SPS to the VUI colour region.
 #[derive(Debug, Clone)]
 struct Layout {
-    /// `true` if `vui_parameters_present_flag` was set.
     vui_present: bool,
-    /// Bit position of `vui_parameters_present_flag` itself.
     vui_flag_pos: usize,
-    /// (VUI present only) bit position where the `video_signal_type` block starts.
+    /// This and the next two are only set when there's a VUI.
     vst_start: usize,
-    /// (VUI present only) bit position where the `video_signal_type` block ends.
     vst_end: usize,
-    /// (VUI present only) bit position where the chroma-loc block ends (== start of tail).
     chroma_end: usize,
-    /// Total bit length of the RBSP.
     total_bits: usize,
-    /// The colour values currently encoded (None if there is no VUI at all).
     existing: Option<ExistingColor>,
 }
 
-/// Reads the colour signalling currently present in an SPS NAL's RBSP.
-///
-/// `rbsp` is the de-emulated SPS NAL (2-byte header included). Returns `None` if the SPS has no
-/// VUI at all.
+/// `rbsp` is the NAL without emulation prevention, with its 2-byte header. `None` means the SPS has
+/// no VUI.
 pub fn read_color(rbsp: &[u8]) -> Result<Option<ExistingColor>> {
     Ok(analyze(rbsp)?.existing)
 }
 
-/// Rewrites an SPS NAL's RBSP, injecting/overriding the HDR10 colour signalling.
-///
-/// `rbsp` is the de-emulated SPS NAL (2-byte header included); the returned `Vec` is the new
-/// de-emulated NAL. Callers re-insert emulation-prevention bytes before writing to the wire.
+/// Takes and returns a NAL without emulation prevention, with its 2-byte header.
 pub fn edit_color(rbsp: &[u8], edit: &VuiColorEdit) -> Result<Vec<u8>> {
     let layout = analyze(rbsp)?;
     let mut w = BitWriter::new();
@@ -104,18 +67,16 @@ pub fn edit_color(rbsp: &[u8], edit: &VuiColorEdit) -> Result<Vec<u8>> {
         write_video_signal_type(&mut w, edit);
         match edit.chroma_loc {
             Some(loc) => write_chroma_loc(&mut w, Some(loc)),
-            // Preserve the original chroma-loc bits verbatim.
             None => w.append_bitbuf(&slice_bits(rbsp, layout.vst_end, layout.chroma_end)),
         }
         // tail: rest of the VUI, SPS extensions and rbsp_trailing_bits.
         let tail = slice_bits(rbsp, layout.chroma_end, layout.total_bits);
         w.append_bitbuf(&trim_trailing_zero_bits(&tail));
     } else {
-        // No VUI present: synthesise a minimal one and flip vui_parameters_present_flag to 1.
         w.append_bitbuf(&slice_bits(rbsp, 0, layout.vui_flag_pos));
         w.write_flag(true); // vui_parameters_present_flag = 1
         write_synthetic_vui(&mut w, edit);
-        // tail: everything the original had after the (zero) flag — SPS extensions + trailing.
+        // tail: SPS extensions and rbsp_trailing_bits.
         let tail = slice_bits(rbsp, layout.vui_flag_pos + 1, layout.total_bits);
         w.append_bitbuf(&trim_trailing_zero_bits(&tail));
     }
@@ -146,7 +107,6 @@ fn write_chroma_loc(w: &mut BitWriter, loc: Option<u32>) {
     }
 }
 
-/// Writes a complete minimal `vui_parameters()` carrying just the colour description.
 fn write_synthetic_vui(w: &mut BitWriter, edit: &VuiColorEdit) {
     w.write_flag(false); // aspect_ratio_info_present_flag
     w.write_flag(false); // overscan_info_present_flag
@@ -160,7 +120,6 @@ fn write_synthetic_vui(w: &mut BitWriter, edit: &VuiColorEdit) {
     w.write_flag(false); // bitstream_restriction_flag
 }
 
-/// Slices `[start, end)` bits out of `rbsp` into an owned [`BitBuf`].
 fn slice_bits(rbsp: &[u8], start: usize, end: usize) -> BitBuf {
     let mut r = BitReader::new(rbsp);
     r.seek(start);
@@ -183,7 +142,6 @@ fn trim_trailing_zero_bits(buf: &BitBuf) -> BitBuf {
         .expect("trim within bounds")
 }
 
-/// Reads `n` bits without retaining them.
 fn skip(r: &mut BitReader, mut n: usize) -> Result<()> {
     while n > 0 {
         let take = n.min(64) as u32;
@@ -193,7 +151,7 @@ fn skip(r: &mut BitReader, mut n: usize) -> Result<()> {
     Ok(())
 }
 
-/// `profile_tier_level(1, maxNumSubLayersMinus1)` — profile is always present in an SPS.
+/// `profile_tier_level(1, maxNumSubLayersMinus1)`. An SPS always has the profile.
 fn skip_profile_tier_level(r: &mut BitReader, max_sub_layers_minus1: u8) -> Result<()> {
     // general: profile_space(2)+tier(1)+idc(5) + 32 compat + 4 source flags + 44 reserved = 88 bits.
     skip(r, 88)?;
@@ -283,7 +241,6 @@ fn skip_st_ref_pic_sets(r: &mut BitReader, num_sets: u32) -> Result<()> {
     Ok(())
 }
 
-/// Traverses an SPS NAL RBSP up to and across the VUI colour region.
 fn analyze(rbsp: &[u8]) -> Result<Layout> {
     let mut r = BitReader::new(rbsp);
     let total_bits = r.len_bits();
@@ -497,7 +454,6 @@ mod tests {
             assert_eq!(color.chroma_loc_top, 2, "{name} chroma top");
             assert_eq!(color.chroma_loc_bottom, 2, "{name} chroma bottom");
 
-            // The edited NAL must still survive an emulation-prevention round trip and re-parse.
             let wire = add_emulation_prevention(&out);
             let nals = find_nals(&{
                 let mut v = vec![0u8, 0, 0, 1];
@@ -511,7 +467,6 @@ mod tests {
 
     #[test]
     fn prefix_is_preserved_byte_for_byte() {
-        // Everything before the colour region must be identical after an edit.
         let edit = pq_edit();
         for (name, h) in ALL {
             let rbsp = remove_emulation_prevention(&hex(h));
@@ -525,9 +480,8 @@ mod tests {
 
     #[test]
     fn identity_when_reapplying_existing_color() {
-        // For a sample that already carries a full colour description, re-applying exactly those
-        // values (and preserving chroma loc) must reproduce the RBSP byte-for-byte. This is the
-        // strong test that the traversal located the colour region precisely.
+        // Writing back the values a sample already has only gives the same bytes if the traversal
+        // found the colour region.
         for (name, h) in ALL {
             let rbsp = remove_emulation_prevention(&hex(h));
             let Some(existing) = read_color(&rbsp).unwrap() else {
@@ -542,7 +496,7 @@ mod tests {
                 colour_primaries: existing.colour_primaries,
                 transfer_characteristics: existing.transfer_characteristics,
                 matrix_coeffs: existing.matrix_coeffs,
-                chroma_loc: None, // preserve original chroma-loc bits verbatim
+                chroma_loc: None,
             };
             let out = edit_color(&rbsp, &edit).unwrap();
             assert_eq!(out, rbsp, "{name} should round-trip to identical bytes");

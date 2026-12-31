@@ -1,7 +1,5 @@
-//! Persisted user settings (custom tool paths and defaults).
-//!
-//! Stored as JSON in the platform config directory (`%AppData%\nvhvc-hdr10-tool\` on Windows,
-//! `~/.config/nvhvc-hdr10-tool/` on Linux) via the `directories` crate.
+//! Stored as JSON in the platform's config folder: `%AppData%\nvhvc-hdr10-tool\` on Windows,
+//! `~/.config/nvhvc-hdr10-tool/` on Linux.
 
 use std::path::PathBuf;
 
@@ -10,27 +8,22 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::tools::Overrides;
 
-/// Everything the app persists between runs.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Custom executable paths for the external tools (each always wins over auto-detection).
     pub tool_overrides: Overrides,
-    /// Default chroma sample location to write, if the user wants to force one.
     pub default_chroma_loc: Option<u32>,
-    /// Preferred output container extension (e.g. "mkv"), when not implied by the output path.
+    /// The container's extension, such as "mkv".
     pub default_container: Option<String>,
-    /// Folder auto-named outputs are saved to. `None` (or empty) = next to the encode.
+    /// `None` or empty is the encode's folder.
     pub default_output_dir: Option<PathBuf>,
-    /// Suffix appended verbatim to the encode's file stem when auto-naming the output.
-    /// `None` (or empty) = [`crate::uimodel::DEFAULT_OUTPUT_SUFFIX`].
+    /// `None` or empty is [`crate::uimodel::DEFAULT_OUTPUT_SUFFIX`].
     pub default_output_suffix: Option<String>,
-    /// GUI theme preference: `"system"` (follow the OS), `"light"` or `"dark"`.
+    /// `"system"`, `"light"` or `"dark"`.
     pub ui_theme: Option<String>,
 }
 
 impl Settings {
-    /// The settings file path, or `None` if no config directory can be determined.
     pub fn config_path() -> Option<PathBuf> {
         directories::ProjectDirs::from("io.github", "Mahir007", "nvhvc-hdr10-tool")
             .map(|dirs| dirs.config_dir().join("settings.json"))
@@ -44,7 +37,6 @@ impl Settings {
             .unwrap_or_default()
     }
 
-    /// Writes settings to the config file, creating the directory if needed.
     pub fn save(&self) -> Result<()> {
         let path = Self::config_path().ok_or_else(|| Error::Probe {
             what: "config directory",
