@@ -18,7 +18,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          if ! printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[1-9][0-9]*)?$'; then
+          if ! printf '%s\n' "$TAG" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[1-9][0-9]*)?$'; then
             echo "::error::$TAG isn't a version tag (v1.2.3, or v1.2.3-alpha.1, -beta.1 or -rc.1)"
             exit 1
           fi
