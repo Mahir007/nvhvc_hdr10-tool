@@ -86,6 +86,11 @@ The rules under Commit messages apply, with these additions:
 - The Flatpak build cache is saved on any branch whose manifest has no cache yet, not only on
   `main`. This is an exception to the caching rule under ci.yml, because rebuilding the bundled
   tools takes about 20 minutes.
+- The app is for Windows 11 only, so its minimum is build 22000 (`MinVersion` in
+  `packaging/inno/nvhvc.iss`), not 20348. The Windows jobs run on `windows-latest`, because the
+  installer refuses to run on `windows-2022`.
+- The Flatpak jobs run on `ubuntu-latest`, not `ubuntu-24.04`. The bundle is built in a container
+  and runs on the GNOME runtime, so the runner's glibc doesn't matter.
 - On Linux, type-check the Windows crates with
   `cargo clippy -p nvhvc -p nvhvc-winui --target x86_64-pc-windows-msvc` before building them on
   Windows.
@@ -121,6 +126,23 @@ Write like a person documenting their own tool, not like a product page.
   keys) unless a user would act on them.
 - Check any claim in the docs against the code before writing it.
 
+## Code comments
+
+Default to no comment. Write one only for what a reader can't get from the
+code: a reason, a constraint, a platform quirk, where a number came from, or
+a link to a spec.
+
+- No header that says what a file is or does ("The app that brings the
+  extension to Safari"). This includes scripts, tests and workflows.
+- Don't restate a name, a value or the next line
+  (`let delivered = 0; // bytes passed to the player`). If a name needs
+  explaining, rename it.
+- Usage, environment variables and setup go in CONTRIBUTING.md.
+- Put a comment next to the line it explains, and keep it to a line or two.
+- When removing comments, keep the ones that give a reason. If a comment
+  mixes a reason with a restatement, keep only the reason.
+- Check the comments in the diff against these rules before committing.
+
 ## Commit messages
 
 Use [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
@@ -152,27 +174,28 @@ doesn't make obvious.
   which tests were added. The diff shows both.
 - Don't list every component or check a feature adds. Mention only the
   non-obvious design choice, if there is one.
-- Setup details for a test (env vars, default paths) go in a comment in
-  the test, not the commit.
+- Setup details for a test (env vars, default paths) go in
+  CONTRIBUTING.md, not the commit.
 - Keep "(e.g. ...)" asides and quoted UI strings to the ones that matter,
   such as the exact error message being fixed.
 
 ## CI and release (GitHub Actions)
 
 Use `ci.yml` and `release.yml` as the baseline, laid out as below. Add
-workflows or split jobs when the project's needs call for it. The release
-workflow should use CI to build the tag's version and publish CI's artifact,
-rather than build it again.
+workflows or split jobs when the project's needs call for it. Leave out
+what doesn't apply, such as archives and `--version` for a library or web
+app. The release workflow should use CI to build the tag's version and
+publish CI's artifact, rather than build it again.
 
 ### Versions
 
-- SemVer. A release is `X.Y.Z`, and a pre-release `X.Y.Z-alpha.N`,
+- SemVer. A final release is `X.Y.Z`, and a pre-release `X.Y.Z-alpha.N`,
   `X.Y.Z-beta.N` or `X.Y.Z-rc.N`, with N counting from 1 for each version.
   No other pre-release words.
 - The tag is the version with a `v`, such as `v1.2.0-beta.1`.
 - A pre-release build adds the short commit hash, as a dev build does:
-  `1.2.0-beta.1+abc1234`. A release build has the bare version. An archive
-  name with the version in it has the built one.
+  `1.2.0-beta.1+abc1234`. A final release's build has the bare version.
+  An archive name with the version in it has the built one.
 - Choose the next version from the commits since the previous final
   release: a breaking change bumps the major version (the minor before
   1.0.0), a `feat` the minor, anything else the patch.
@@ -185,64 +208,192 @@ configurations), so a local build can use either and the workflow only
 picks one.
 
 - The build job picks the profile from the version. `0.0.0-dev+<sha7>`,
-  alpha and beta builds use fast. Release candidates and final releases
-  use release. Tests always use fast.
+  alpha and beta builds use the fast profile. Release candidates and
+  final releases use the release profile. Tests always use fast.
 - Both profiles target the same minimum systems, so a pre-release runs
   wherever the release will:
   - macOS 12 or later: `MACOSX_DEPLOYMENT_TARGET=12.0`, or
-    `-mmacosx-version-min=12.0`.
+    `-mmacosx-version-min=12.0`. Go and .NET have their own minimum: Go
+    1.27 needs macOS 13 and .NET 11 needs macOS 14, so projects stay on
+    Go 1.26 and .NET 10. The build machine doesn't set the minimum, so
+    only the check needs an old runner: the oldest of each architecture,
+    now `macos-15-intel` and `macos-15`.
+  - Linux with glibc 2.39 or later (Ubuntu 24.04, Debian 13, Fedora 40).
+    A binary needs at least the glibc it was built with, so Linux build
+    and check jobs run on `ubuntu-24.04`, and on `ubuntu-24.04-arm` for
+    arm64.
+  - Windows build 20348 or later: Windows Server 2022 and every
+    Windows 11. C and C++: `_WIN32_WINNT=0x0A00` and
+    `NTDDI_VERSION=0x0A00000A` (`NTDDI_WIN10_FE`). .NET with a Windows
+    target framework:
+    `<SupportedOSPlatformVersion>10.0.20348.0</SupportedOSPlatformVersion>`.
+    Rust and Go have no setting; their own minimum is older. The build
+    machine doesn't set the minimum on Windows, so only the check needs
+    an old runner: x64 on `windows-2022`, arm64 on `windows-11-arm`.
+    When GitHub retires `windows-2022`, raise the minimum to the oldest
+    Windows runner left.
+  - Android 9 (API level 28) or later: the NDK's
+    `aarch64-linux-android28-clang`, CMake `-DANDROID_PLATFORM=28`, Rust
+    `cargo ndk --platform 28`.
   - x86_64 CPUs from x86-64-v3 (AVX2): `-march=x86-64-v3`, Rust
-    `-C target-cpu=x86-64-v3`, Go `GOAMD64=v3`, MSVC `/arch:AVX2`.
+    `-C target-cpu=x86-64-v3`, Go `GOAMD64=v3`, MSVC `/arch:AVX2`, .NET
+    Native AOT `<IlcInstructionSet>x86-64-v3</IlcInstructionSet>`.
+    On macOS, x86-64-v2 instead (`-march=x86-64-v2`, Rust
+    `-C target-cpu=x86-64-v2`, Go `GOAMD64=v2`, .NET `x86-64-v2`),
+    because the 2013 Mac Pro runs macOS 12 and has no AVX2.
   - arm64 CPUs from ARMv8.2-A: `-march=armv8.2-a`, Rust
-    `-C target-feature=+v8.2a`, Go `GOARM64=v8.2`, MSVC `/arch:armv8.2`.
+    `-C target-feature=+v8.2a`, Go `GOARM64=v8.2`, MSVC `/arch:armv8.2`,
+    .NET Native AOT `<IlcInstructionSet>armv8.2-a</IlcInstructionSet>`.
     On macOS, use `-mcpu=apple-m1` instead, which every Apple silicon Mac
     supports. Rust already defaults to it there.
-  - A local build targets the host's CPU family instead: `-march=znver2`
-    on x86_64, and on arm64 `-mcpu=neoverse-n1` (`-mcpu=apple-m2` on a
-    Mac) in place of `-march`, which would override it. Rust uses
+  - A local build targets the host's CPU family instead:
+    `-march=<family>` on x86_64 (such as `znver2`), and on arm64
+    `-mcpu=<family>` (such as `neoverse-n1`, or `apple-m2` on a Mac) in
+    place of `-march`, which would override it. Rust uses
     `-C target-cpu=<family>` on all of them. Find the family in the
     `native` line of `rustc --print target-cpus`, or on x86_64 with
     `gcc -march=native -Q --help=target | grep -m1 'march='`. Pass it on
     the command line or in an environment variable, not in the project's
     build files, and don't ship the result. Go and MSVC can't target a CPU
     family, so they keep the minimums above.
-- fast: build time matters most. Binary size and speed don't.
+- Link or bundle a runtime when the minimum system doesn't ship it:
+  the Visual C++ runtime, MinGW's runtime DLLs (`-static`), Android's
+  C++ library (`-DANDROID_STL=c++_static`) and the .NET runtime
+  (`SelfContained`, which Native AOT already is). glibc, Android's libc,
+  macOS's system libraries and Windows' UCRT stay dynamic.
+- MSVC links the Visual C++ runtime statically and the UCRT dynamically:
+  `/MT`, and `/NODEFAULTLIB:libucrt.lib /DEFAULTLIB:ucrt.lib` to link.
+  Rust: `-C target-feature=+crt-static` and the same two linker arguments
+  (`-C link-arg=…`), in both profiles, since Rust always uses the release
+  runtime. C and C++ fast builds use `/MTd` alone, because Windows doesn't
+  ship the debug UCRT.
+- Nothing is signed with a certificate. On macOS, ad-hoc sign the
+  binary with `codesign --force --sign -`, because Apple silicon won't
+  run unsigned arm64 code. Do it after `lipo` and `strip` and before
+  archiving, because changing a signed file breaks its signature.
+  Gatekeeper blocks and SmartScreen warns about the download, so the
+  README says how to open it on macOS and Windows.
+- Builds don't record the build machine's paths or the build time. Set
+  `SOURCE_DATE_EPOCH` to the commit time. C and C++:
+  `-ffile-prefix-map=$PWD=.`. Rust: `--remap-path-prefix=$PWD=.` and
+  `--remap-path-prefix=$CARGO_HOME=/cargo`. Go: `-trimpath`. MSVC:
+  `/Brepro` to compile and link, and `/PDBALTPATH:%_PDB%` to link. MSVC
+  has no documented way to remap source paths, so its binaries keep
+  them.
+- Rust flags go in `.cargo/config.toml` under `[target.'cfg(…)']` keys,
+  with the ones for every target under `cfg(all())`. Cargo joins the
+  flags of every target key that matches, but then ignores
+  `build.rustflags`, so the config doesn't use it. CI adds the flags that
+  need a value from the build, such as the path remaps and PGO's, to the
+  same keys: `cargo --config "target.'cfg(all())'.rustflags=[…]"`.
+  `RUSTFLAGS` replaces all of them, so CI doesn't use it. A local build
+  that sets it has to repeat the config's flags it still needs.
+- The runners' CPUs are above the CPU minimums, and the Windows runners
+  have the Visual C++ runtime installed, so a build that lost either
+  setting would still pass CI. Two guards catch it:
+  - A build with a stamped version, which only CI makes, stops with an
+    error when it isn't built for the CPU minimum. The build files
+    check it, such as `build.rs` reading `CARGO_CFG_TARGET_FEATURE` or
+    CMake comparing its `-march` value.
+  - The build job fails when the binary imports a runtime that should
+    be linked in: `vcruntime140.dll` or MinGW's DLLs on Windows,
+    `libc++_shared.so` on Android. `llvm-objdump -p` lists the imports.
+    The UCRT's `api-ms-win-crt-*.dll` imports are expected.
+- fast: build time comes first, and debugging close behind. Binary size
+  and speed don't matter.
   - No optimisation: `-O0`, Rust's `dev` profile, .NET `Debug`. No LTO,
     stripping or packing.
   - Full debug info (`-g`, Rust `debug = true`), so backtraces and
-    debuggers work on any dev or pre-release build.
-  - Use incremental builds, parallel codegen and a faster linker (lld,
-    mold) where the toolchain supports them.
-  - Cache the build output, keyed like the toolchain cache.
-- release: small, fast binaries. Size comes first. Build time doesn't
-  matter.
-  - Optimise fully: `-O3`, Rust `opt-level = 3`. Add LTO across all code,
-    one codegen unit, and dead-code removal
+    debuggers work on any dev or pre-release build. Linux, Android,
+    MinGW and Go binaries carry it inside. Elsewhere it's a separate
+    file, so the archive ships it next to the binary: on Windows the
+    `.pdb` the linker wrote, under its own name (Rust's has underscores
+    for hyphens), and on macOS a `.dSYM` from `dsymutil`, run on the
+    universal binary while the object files still exist. .NET:
+    `<DebugType>embedded</DebugType>`.
+  - Use parallel codegen and a faster linker (lld, mold) where the
+    toolchain supports them. Use incremental builds locally but not in
+    CI (Rust `CARGO_INCREMENTAL=0`), where their output is large and
+    rarely reused from one commit to the next.
+  - Cache the build output, keyed like the toolchain cache. For C and
+    C++, that means sccache (`CMAKE_<LANG>_COMPILER_LAUNCHER=sccache`),
+    with its folder saved like the other caches. MSVC needs `/Z7` for it
+    (CMake 3.25 or later: `CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded`),
+    because sccache can't cache compiles that write to a shared `.pdb`.
+- release: fast, small binaries. Speed comes first, and size close
+  behind. Build time doesn't matter.
+  - Optimise fully: `-O3`, Rust `opt-level = 3`, MSVC `/O2`. Add LTO
+    across all code (MSVC `/GL` to compile, `/LTCG` to link), one codegen
+    unit, dead-code removal
     (`-ffunction-sections -fdata-sections -Wl,--gc-sections`; on macOS,
-    `-Wl,-dead_strip`). Rust also gets `panic = "abort"`.
+    `-Wl,-dead_strip`; MSVC `/Gy /Gw` and `/OPT:REF`) and identical code
+    folding with lld, mold or gold (`-Wl,--icf=all` for Rust,
+    `-Wl,--icf=safe` for C and C++, where a dependency may compare
+    function addresses; MSVC `/OPT:ICF`). Rust also gets
+    `panic = "abort"`.
+  - .NET: Native AOT (`PublishAot`), with `OptimizationPreference` set
+    to `Speed`, and `InvariantGlobalization` unless the app needs culture
+    data. Native AOT builds on the system it targets. An app that can't
+    use it publishes single-file instead (`PublishSingleFile`), trimmed
+    (`PublishTrimmed`) if it supports trimming.
   - Strip everything. Don't build or ship debug info, symbol tables or
-    symbol files (`.pdb`, `.dSYM`, `.debug`). Go: `-trimpath -ldflags='-s -w'`.
+    symbol files (`.pdb`, `.dSYM`, `.debug`, `.dbg`). Go: `-ldflags='-s -w'`.
     Rust: `strip = true`, `debug = false`. C and C++: `-s`, or
     `strip --strip-all`. On macOS the linker ignores `-s`, so run `strip`
-    on the binary. Strip before code signing, because changing a signed
-    file breaks its signature.
+    on the binary.
   - Pack with UPX `--best --lzma`. Pin UPX and cache it like any other
-    tool. Skip packing on targets UPX doesn't support, and on macOS, where
-    UPX output breaks code signing and needs `--force-macos`. Also skip it
-    when the package format already compresses its contents (AppImage,
+    tool. Skip packing for CLI apps, which would unpack on every start; on
+    targets UPX doesn't support; and on macOS, where UPX output breaks
+    code signing and needs `--force-macos`. Also skip it when the
+    package format already compresses its contents (AppImage,
     Flatpak). The check job runs the packed binary, so a bad pack fails CI.
+  - With lld from LLVM 21 or later (Linux and Android builds), try
+    `-Wl,--bp-compression-sort=both` once per project. It puts similar
+    functions and data next to each other, which can make the packed
+    binary and the archive smaller. Keep it if it does.
+  - Use profile-guided optimisation (PGO) only when the project has a
+    workload that represents real use and PGO makes it measurably
+    faster. The workload has to run every path whose speed matters,
+    because code it doesn't run is optimised for size. Train on the
+    target itself: build with `-fprofile-generate` (Rust
+    `-C profile-generate`, MSVC `/GENPROFILE`), run the workload, merge
+    the profiles with `llvm-profdata merge`, then build again with
+    `-fprofile-use` (Rust `-C profile-use`, MSVC `/USEPROFILE`). Use the
+    `llvm-profdata` from the compiler's own LLVM version (Rust: the
+    `llvm-tools` component). GCC reads its `.gcda` files without a
+    merge, and MSVC merges its `.pgc` files at link time.
+    With Clang, add a context-sensitive round: build with
+    `-fprofile-use=<profile> -fcs-profile-generate`, run the workload
+    again, merge both profiles and build with the result. Go reads
+    a committed `default.pgo` CPU profile instead. Skip PGO on any target
+    CI can't run natively.
 
 ### ci.yml
 
-- Triggers: `push` to all branches with `paths-ignore: ['**.md', LICENSE]`,
-  `workflow_dispatch`, and `workflow_call` with a required `version` input.
-  No `pull_request` trigger: with branch pushes it runs everything twice.
-- `concurrency` cancels an older run on the same branch, but not when
-  called from release.yml or for a tag:
-  `cancel-in-progress: ${{ github.event_name != 'workflow_call' && !startsWith(github.ref, 'refs/tags/') }}`.
+- Triggers: `push` with `branches: ['**']` and
+  `paths-ignore: ['**.md', LICENSE]`, `workflow_dispatch`, and
+  `workflow_call` with a required `version` input. The `branches` filter
+  keeps tag pushes out. Without it, a tag would also start a run of its
+  own, since path filters don't apply to tags. No `pull_request` trigger:
+  with branch pushes it runs everything twice. A project that takes outside
+  contributions adds one, because a fork's pushes don't run CI in this
+  repository, and gives every job
+  `if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository }}`,
+  so only pull requests from forks run.
+- `concurrency` cancels an older run on the same branch, but not a tag's
+  run, which includes the one release.yml calls:
+  `group: ci-${{ github.ref }}` and
+  `cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}`.
+  A called workflow gets the caller's `github` context, so `event_name`
+  can't tell a call apart, and `github.workflow` is release.yml's name.
 - `permissions: contents: read` at the top. `timeout-minutes` on every job.
-- Runners are `ubuntu-latest`, `macos-latest`, `windows-latest`. Pin an
-  older one only for a concrete reason, and say why in a comment.
+- Runners are `ubuntu-latest`, `macos-latest`, `windows-latest`, for
+  arm64 `ubuntu-26.04-arm` and `windows-11-arm`, and for Intel Macs
+  `macos-26-intel`. Arm64 Linux has no `-latest` label, so move it when
+  `ubuntu-latest` moves. Intel Macs stay on `macos-26-intel`, because
+  macOS 26 is the last release for them. The minimum systems pin some
+  jobs to older ones. Pin any other only for a concrete reason, and say
+  why in a comment.
 - Jobs:
   - lint, on Linux: the language's linters, plus actionlint, pinned:
     `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:<version> -color`.
@@ -253,21 +404,24 @@ picks one.
     run has an artifact. Stamps `inputs.version`, with `+<sha7>` for a
     pre-release, or `0.0.0-dev+<sha7>` without one. Writes a step summary
     table (archive, size, SHA-256).
-    Uploads an artifact named `release` with the archives and their
-    `.sha256` files, `retention-days: 1`, `if-no-files-found: error`.
+    Each build job uploads its archives and their `.sha256` files as an
+    artifact named `release-<target>`, with `retention-days: 1` and
+    `if-no-files-found: error`. Jobs can't add to a shared artifact.
   - check: `needs: build`, on the target platform. Extracts the archive with
     that system's own tools, as a user would, runs the binary or script and
-    checks `--version` says the built version. On macOS, run both halves of
-    a universal binary (x86_64 through Rosetta) and fail, not warn, when
-    Rosetta is missing. If build already runs on the target, do this in
-    build instead.
+    checks `--version` says the built version. On macOS, run each half of
+    a universal binary on its own architecture. Without an Intel runner,
+    run the x86_64 half through Rosetta, and fail, not warn, when Rosetta
+    is missing. If build already runs on the target, do this in build
+    instead.
 - The source says its version is `0.0.0-dev`; only built copies get a real
   one. Anything in the code that acts on its version (download URLs,
-  release-only behaviour) must handle `0.0.0-dev+<sha7>` and
-  `X.Y.Z-beta.N+<sha7>`. A pre-release build's tag is its version without
-  the `+<sha7>`.
+  release-only behaviour) must handle `0.0.0-dev+<sha7>` and pre-releases
+  such as `X.Y.Z-beta.N+<sha7>`. A pre-release build's tag is its version
+  without the `+<sha7>`.
 - Archives are reproducible (fixed order, owners and mtimes from the
-  commit), with `.sha256` files in `sha256sum` format.
+  commit), with `.sha256` files written by `sha256sum --text` (two
+  spaces before the name).
 - Cache anything slow to install: toolchains, modules, downloaded packages.
   Pin tool and module versions and put them in the cache key. For large
   caches, restore with fallback `restore-keys` and save only on `main`.
@@ -276,21 +430,24 @@ picks one.
 
 - `on: push: tags: ['v*']`, three jobs:
   - version: checks the tag against
-    `^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[1-9][0-9]*)?$` and
+    `^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[1-9][0-9]*)?$` and
     outputs the version without the `v`.
   - ci: `uses: ./.github/workflows/ci.yml` with that version.
   - release: `needs: [version, ci]`, with `contents: write`,
     `actions: write`, `id-token: write`, `attestations: write`. Checks out
     with `fetch-depth: 0` and fetches the tags again, since
     `actions/checkout` makes the pushed tag lightweight and loses its
-    message. Downloads the `release` artifact, writes the notes (also to
-    the step summary), attests the archives with `actions/attest`
+    message. Downloads the `release-*` artifacts into one folder
+    (`pattern: release-*`, `merge-multiple: true`), writes the notes (also
+    to the step summary), attests the archives with `actions/attest`
     (`if: ${{ !github.event.repository.private }}`), then publishes and
-    finally deletes the run's `release` artifact.
+    finally deletes the run's `release-*` artifacts.
 - Publish: the title is the tag, with its `v`; a version with a
   hyphen gets `--prerelease`; `--verify-tag`. If the release already
   exists, `gh release upload --clobber` and `gh release edit` instead of
-  `create`, so a failed job can be re-run.
+  `create`, so a failed job can be re-run. Re-running only the failed
+  job works for a day, while the artifacts last. After that, re-run all
+  jobs.
 - Tag a release with `git tag -a vX.Y.Z -m "vX.Y.Z"`. A second `-m` adds a
   summary to the top of the release notes.
 
@@ -337,7 +494,8 @@ in it:
    - An entry under a heading is the description without its type,
      capitalised, after `**scope:**` if there is one. Other changes show
      the whole subject. Each entry ends with ``([`abc1234`](<commit link>))``.
-   - A reverted commit and its revert are both left out.
+   - A reverted commit and its revert are both left out when both are in
+     the notes' range. Otherwise the revert is listed under other changes.
    - `No user-facing changes.` when nothing has a heading and every commit
      has a type.
    - `**Full changelog:** [vA...vB](<compare link>)`, or
