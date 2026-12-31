@@ -203,7 +203,7 @@ jobs:
         run: |
           cd dist
           shopt -s nullglob
-          for f in *.exe *.pdb; do sha256sum "$f" > "$f.sha256"; done
+          for f in *.exe *.pdb; do sha256sum --text "$f" > "$f.sha256"; done
           ../.github/scripts/summary.sh ./*.exe ./*.pdb >> "$GITHUB_STEP_SUMMARY"
       # The runner has no Windows App Runtime before this step, so Setup downloads and installs it.
       - name: Check the installer
@@ -323,7 +323,7 @@ jobs:
           flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
             "$RUNNER_TEMP/repo" "dist/$bundle" "$APP_ID" stable
           python3 .github/scripts/fix-bundle-time.py "dist/$bundle"
-          (cd dist && sha256sum "$bundle" > "$bundle.sha256")
+          (cd dist && sha256sum --text "$bundle" > "$bundle.sha256")
           .github/scripts/summary.sh "dist/$bundle" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
