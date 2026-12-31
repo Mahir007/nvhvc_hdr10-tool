@@ -89,8 +89,6 @@ The rules under Commit messages apply, with these additions:
 - The app is for Windows 11 only, so its minimum is build 22000 (`MinVersion` in
   `packaging/inno/nvhvc.iss`), not 20348. The Windows jobs run on `windows-latest`, because the
   installer refuses to run on `windows-2022`.
-- The Flatpak jobs run on `ubuntu-latest`, not `ubuntu-24.04`. The bundle is built in a container
-  and runs on the GNOME runtime, so the runner's glibc doesn't matter.
 - On Linux, type-check the Windows crates with
   `cargo clippy -p nvhvc -p nvhvc-winui --target x86_64-pc-windows-msvc` before building them on
   Windows.
@@ -221,7 +219,11 @@ picks one.
   - Linux with glibc 2.39 or later (Ubuntu 24.04, Debian 13, Fedora 40).
     A binary needs at least the glibc it was built with, so Linux build
     and check jobs run on `ubuntu-24.04`, and on `ubuntu-24.04-arm` for
-    arm64.
+    arm64. A build in a container uses the container's glibc instead, so
+    it can stay on the latest runner. Its image needs glibc 2.39 or older,
+    unless the package brings its own glibc, as a Flatpak does. When
+    GitHub retires `ubuntu-24.04`, raise the minimum to the glibc of the
+    oldest Ubuntu runner left.
   - Windows build 20348 or later: Windows Server 2022 and every
     Windows 11. C and C++: `_WIN32_WINNT=0x0A00` and
     `NTDDI_VERSION=0x0A00000A` (`NTDDI_WIN10_FE`). .NET with a Windows
@@ -387,13 +389,17 @@ picks one.
   A called workflow gets the caller's `github` context, so `event_name`
   can't tell a call apart, and `github.workflow` is release.yml's name.
 - `permissions: contents: read` at the top. `timeout-minutes` on every job.
-- Runners are `ubuntu-latest`, `macos-latest`, `windows-latest`, for
-  arm64 `ubuntu-26.04-arm` and `windows-11-arm`, and for Intel Macs
-  `macos-26-intel`. Arm64 Linux has no `-latest` label, so move it when
-  `ubuntu-latest` moves. Intel Macs stay on `macos-26-intel`, because
-  macOS 26 is the last release for them. The minimum systems pin some
-  jobs to older ones. Pin any other only for a concrete reason, and say
-  why in a comment.
+- Runners depend on the job:
+  - Linux builds outside a container, and Linux, macOS and Windows check
+    jobs, use the runners named under the minimum systems.
+  - Every other job, including container builds, Android builds and
+    release.yml's own, uses `ubuntu-latest`, `macos-latest`,
+    `windows-latest`, for arm64 `ubuntu-26.04-arm` and `windows-11-arm`,
+    and for Intel Macs `macos-26-intel`. Arm64 Linux has no `-latest`
+    label, so move it when `ubuntu-latest` moves. Intel Macs stay on
+    `macos-26-intel`, because macOS 26 is the last release for them.
+  - Pin any other job to an older runner only for a concrete reason, and
+    say why in a comment.
 - Jobs:
   - lint, on Linux: the language's linters, plus actionlint, pinned:
     `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:<version> -color`.
@@ -425,6 +431,9 @@ picks one.
 - Cache anything slow to install: toolchains, modules, downloaded packages.
   Pin tool and module versions and put them in the cache key. For large
   caches, restore with fallback `restore-keys` and save only on `main`.
+  On Linux, a cache that holds compiled files also needs the system they
+  were built on (such as `ubuntu-24.04`, not `ubuntu-latest`) and the
+  architecture in its key and `restore-keys`.
 
 ### release.yml
 

@@ -55,6 +55,8 @@ jobs:
             --target x86_64-pc-windows-msvc
           rustup default "$RUST_VERSION"
       - uses: Swatinem/rust-cache@v2
+        with:
+          env-vars: ImageOS # its own key only says Linux, not which Ubuntu
       # windows-reactor-setup downloads the Windows App SDK runtime for the Windows check.
       - name: Cache the Windows App SDK runtime
         uses: actions/cache@v6
@@ -99,6 +101,8 @@ jobs:
           rustup toolchain install "$RUST_VERSION" --profile minimal
           rustup default "$RUST_VERSION"
       - uses: Swatinem/rust-cache@v2
+        with:
+          env-vars: ImageOS # its own key only says Linux, not which Ubuntu
       - name: Cache the Windows App SDK runtime
         if: runner.os == 'Windows'
         uses: actions/cache@v6
@@ -287,8 +291,8 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: .flatpak-builder
-          key: flatpak-builder-gnome-51-${{ hashFiles('packaging/flatpak/*.yml') }}
-          restore-keys: flatpak-builder-gnome-51-
+          key: flatpak-builder-gnome-51-${{ runner.arch }}-${{ hashFiles('packaging/flatpak/*.yml') }}
+          restore-keys: flatpak-builder-gnome-51-${{ runner.arch }}-
       - name: Build
         run: |
           manifest=packaging/flatpak/$APP_ID.yml
@@ -339,7 +343,7 @@ jobs:
   # Flathub through the bundle's runtime repo.
   check-flatpak:
     needs: build-flatpak
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
