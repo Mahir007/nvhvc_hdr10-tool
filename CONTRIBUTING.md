@@ -177,7 +177,7 @@ cargo run -p nvhvc-core --example dump_nals -- stream.hevc
 | test-linux, test-windows | `cargo test --workspace` on each system |
 | build-windows | The installer and the portable exe. Checks that `nvhvc.exe` doesn't need the Visual C++ runtime, installs each, and checks `--version` and opens the app's window from each. Uninstalls the installer's copy. |
 | build-flatpak | The Flatpak bundle, built in the GNOME SDK |
-| check-flatpak | Installs the bundle on a stock runner, checks `--version` and that the five media tools are in it |
+| check-flatpak | Installs the bundle on Ubuntu 24.04, checks `--version` and that the five media tools are in it |
 
 Every run uploads its archives with their `.sha256` files as `release-*` artifacts, kept for a
 day. Rust's version is pinned as `RUST_VERSION`.
