@@ -217,8 +217,8 @@ link in seconds as it is.
 
 Both profiles build for x86-64-v3 CPUs, the ones with AVX2, so a pre-release runs wherever the
 release will. On Windows, they also link the C runtime into `nvhvc.exe`, so it runs without the
-Visual C++ Redistributable. Both settings are in `.cargo/config.toml`, and a `RUSTFLAGS` variable
-replaces them. So a build with `NVHVC_VERSION` set stops with an error if it doesn't target
+Visual C++ Redistributable. Only the UCRT stays a DLL, because Windows ships it. Both settings are
+in `.cargo/config.toml`, and a `RUSTFLAGS` variable replaces them. So a build with `NVHVC_VERSION` set stops with an error if it doesn't target
 x86-64-v3, and CI checks the exe's imports with `check-crt.ps1`.
 
 A local build can target your CPU family instead of x86-64-v3. The `native` line of

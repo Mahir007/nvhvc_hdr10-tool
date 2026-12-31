@@ -6,6 +6,12 @@ xtask = "run --quiet --package xtask --"
 [target.'cfg(target_arch = "x86_64")']
 rustflags = ["-C", "target-cpu=x86-64-v3"]
 
-# Link the C runtime into the exes, so they run on a PC without the Visual C++ Redistributable.
+# Link the C runtime into the exes, so they run on a PC without the Visual C++ Redistributable. The
+# UCRT stays a DLL, because Windows ships it. /Brepro leaves out the build time.
 [target.'cfg(all(windows, target_env = "msvc"))']
-rustflags = ["-C", "target-feature=+crt-static"]
+rustflags = [
+    "-C", "target-feature=+crt-static",
+    "-C", "link-arg=/NODEFAULTLIB:libucrt.lib",
+    "-C", "link-arg=/DEFAULTLIB:ucrt.lib",
+    "-C", "link-arg=/Brepro",
+]
